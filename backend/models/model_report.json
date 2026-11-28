@@ -1,0 +1,99 @@
+{
+  "profile": "prototype",
+  "trained_at": "2026-10-28T21:55:33",
+  "sklearn_version": "1.9.1",
+  "n_train": 46080,
+  "n_val_normal": 11520,
+  "n_fault": 8160,
+  "false_positive_rate": 0.0039,
+  "precision": 0.9944,
+  "recall": 0.9766,
+  "f1": 0.9854,
+  "recall_per_fault": {
+    "gasket_leak": 0.9275,
+    "compressor_fail": 0.9611,
+    "airflow_block": 1.0,
+    "sensor_fault": 0.9842,
+    "door_stuck": 1.0
+  },
+  "if_only": {
+    "false_positive_rate": 0.0035,
+    "recall_per_fault": {
+      "gasket_leak": 0.0355,
+      "compressor_fail": 0.0062,
+      "airflow_block": 0.0121,
+      "sensor_fault": 0.0305,
+      "door_stuck": 1.0
+    }
+  },
+  "envelope": {
+    "lo": {
+      "t_mean": 24.125,
+      "t_spread": 0.0625,
+      "dtdt_short": -1.4953,
+      "dtdt_long": -0.4547,
+      "front_delta": 0.2667,
+      "rh": 51.8,
+      "door_ratio": 0.0,
+      "noise": 0.019,
+      "cycle_amp": 1.5208
+    },
+    "hi": {
+      "t_mean": 26.625,
+      "t_spread": 0.5625,
+      "dtdt_short": 2.1963,
+      "dtdt_long": 0.4738,
+      "front_delta": 3.2413,
+      "rh": 67.0921,
+      "door_ratio": 0.4167,
+      "noise": 0.3444,
+      "cycle_amp": 2.7292
+    }
+  },
+  "score_calibration": {
+    "lo": 0.43385346017028215,
+    "thr": 0.6798586468038931,
+    "hi": 0.7298586468038931
+  },
+  "feature_names": [
+    "t_mean",
+    "t_spread",
+    "dtdt_short",
+    "dtdt_long",
+    "front_delta",
+    "rh",
+    "door_ratio",
+    "noise",
+    "cycle_amp"
+  ],
+  "feature_mean_normal": {
+    "t_mean": 25.4106,
+    "t_spread": 0.3215,
+    "dtdt_short": -0.0019,
+    "dtdt_long": 0.0006,
+    "front_delta": 0.7255,
+    "rh": 56.5129,
+    "door_ratio": 0.019,
+    "noise": 0.0685,
+    "cycle_amp": 2.3638
+  },
+  "feature_std_normal": {
+    "t_mean": 0.6392,
+    "t_spread": 0.1062,
+    "dtdt_short": 0.7585,
+    "dtdt_long": 0.276,
+    "front_delta": 0.3773,
+    "rh": 2.2607,
+    "door_ratio": 0.0686,
+    "noise": 0.0609,
+    "cycle_amp": 0.1653
+  },
+  "params": {
+    "n_estimators": 150,
+    "max_samples": 256,
+    "contamination": 0.003,
+    "window_short": 60,
+    "window_long": 300
+  },
+  "train_seconds": 31.2
+}

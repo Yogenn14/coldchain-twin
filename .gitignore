@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+backend/.venv/
+backend/.env
+backend/data/*.db*
+backend/models/*.pkl
+# Node
+frontend/node_modules/
+frontend/.env.local
+backend/data/twin_baseline.json
+# build output (rebuild with npm run build)
+frontend/dist/
+# editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

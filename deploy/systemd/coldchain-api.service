@@ -1,0 +1,17 @@
+[Unit]
+Description=Cold-Chain Twin REST API + web dashboard (FastAPI :8000)
+After=network-online.target coldchain-edge.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/coldchain-twin/backend
+EnvironmentFile=-/home/pi/coldchain-twin/backend/.env
+ExecStart=/home/pi/coldchain-twin/backend/.venv/bin/uvicorn api:app --host 0.0.0.0 --port 8000 --workers 1
+Restart=always
+RestartSec=3
+MemoryMax=200M
+
+[Install]
+WantedBy=multi-user.target

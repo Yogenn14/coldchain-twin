@@ -1,0 +1,20 @@
+[Unit]
+Description=Cold-Chain Twin edge service (MQTT ingest, Isolation Forest, SQLite, WebSocket :8765)
+After=network-online.target mosquitto.service
+Wants=network-online.target
+Requires=mosquitto.service
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/coldchain-twin/backend
+EnvironmentFile=-/home/pi/coldchain-twin/backend/.env
+ExecStart=/home/pi/coldchain-twin/backend/.venv/bin/python edge_service.py
+Restart=always
+RestartSec=3
+# Pi 3 has 1 GB RAM – cap the daemon so a leak can never starve the OS
+MemoryMax=300M
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="IoT-Enabled 3D Digital Twin and AI Predictive Maintenance System for Cold-Chain Warehouses" />
+  <title>Cold-Chain Twin v2.4</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <!-- ===================== SVG icon sprite (inline, offline-safe) ===================== -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <defs>
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="M3 4h18l-9 16z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.5 8h9M9.5 12h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+      <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-tree" viewBox="0 0 24 24"><path d="M4 5h6M4 12h10M4 19h7M15 5h5M17 12h3M14 19h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-history" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 11h6M9 15h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.8v2.6M12 18.6v2.6M21.2 12h-2.6M5.4 12H2.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8M18.5 18.5l-1.8-1.8M7.3 7.3 5.5 5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9.6 9.5a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2 1-1.2 1.8v.5M12 17h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 4h5v16h-5M10 8l-4 4 4 4M6 12h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="m11 6-6 6 6 6M19 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5h6l2 2h10V19H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-server" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M7.5 7.2h.01M7.5 16.7h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+      <symbol id="i-shelf" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3.5 12h17" stroke="currentColor" stroke-width="1.6"/></symbol>
+      <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M10 4.5a2 2 0 0 1 4 0v9.2a4 4 0 1 1-4 0z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 10v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3.5s6 6.6 6 10.8a6 6 0 0 1-12 0C6 10.1 12 3.5 12 3.5z" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+      <symbol id="i-door" viewBox="0 0 24 24"><path d="M6 20V4h9v16M3 20h18M12 12h.01" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5zM10 20.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-grid" viewBox="0 0 24 24"><path d="M5 5h3v3H5zM10.5 5h3v3h-3zM16 5h3v3h-3zM5 10.5h3v3H5zM10.5 10.5h3v3h-3zM16 10.5h3v3h-3zM5 16h3v3H5zM10.5 16h3v3h-3zM16 16h3v3h-3z" fill="currentColor"/></symbol>
+      <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-1.5 5.3A3 3 0 0 0 7 17.5a2.5 2.5 0 0 0 5 .5V6a2 2 0 0 0-3-1.5zM15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 1.5 5.3 3 3 0 0 1-2.5 4.7 2.5 2.5 0 0 1-5 .5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-top" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v8M8 12h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+      <symbol id="i-front" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 12h16" stroke="currentColor" stroke-width="1.4"/></symbol>
+      <symbol id="i-tag" viewBox="0 0 24 24"><path d="M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="8" cy="8.5" r="1.4" fill="currentColor"/></symbol>
+      <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 10v4.5M12 17h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    </defs>
+  </svg>
+
+  <div class="app" id="app">
+    <!-- ============================== ICON RAIL ============================== -->
+    <nav class="rail" aria-label="Primary">
+      <a class="rail-logo" href="#" title="Cold-Chain Twin"><svg><use href="#i-logo"/></svg></a>
+      <button class="rail-btn" data-tab="operations" title="Operations viewport"><svg><use href="#i-home"/></svg></button>
+      <button class="rail-btn active" id="rail-sidebar" title="Toggle system hierarchy"><svg><use href="#i-tree"/></svg></button>
+      <button class="rail-btn" data-tab="audit" title="Audit &amp; history"><svg><use href="#i-history"/></svg></button>
+      <button class="rail-btn" data-tab="diagnostics" title="AI diagnostics"><svg><use href="#i-doc"/></svg></button>
+      <button class="rail-btn" id="rail-settings" title="Settings"><svg><use href="#i-gear"/></svg></button>
+      <div class="rail-spacer"></div>
+      <button class="rail-btn" id="rail-help" title="Help / shortcuts"><svg><use href="#i-help"/></svg></button>
+      <button class="rail-btn" id="rail-logout" title="Sign out"><svg><use href="#i-logout"/></svg></button>
+    </nav>
+
+    <!-- ============================== SIDEBAR ================================ -->
+    <aside class="sidebar" id="sidebar" aria-label="System hierarchy">
+      <div class="sidebar-head">
+        <h1>Dashboard</h1>
+        <button class="icon-btn" id="sidebar-collapse" title="Collapse sidebar"><svg><use href="#i-chev-left"/></svg></button>
+      </div>
+
+      <section class="side-section grow">
+        <h2>System Hierarchy</h2>
+        <ul class="tree" id="hierarchy"><!-- built by ui/panels.js --></ul>
+      </section>
+
+      <section class="side-section">
+        <h2>Device Status</h2>
+        <ul class="device-list" id="device-list"><!-- built by ui/panels.js --></ul>
+      </section>
+
+      <section class="health-card" id="health-card">
+        <div class="health-card-head">
+          <span>AI Device Health Rating</span>
+          <button class="icon-btn sm" data-tab="diagnostics" title="Open AI diagnostics"><svg><use href="#i-gear"/></svg></button>
+        </div>
+        <div class="health-sub" id="health-sub">AI-driven anomaly inference · Isolation Forest</div>
+        <div class="health-value" id="health-value">--%</div>
+        <div class="health-label" id="health-label">Awaiting telemetry…</div>
+      </section>
+    </aside>
+
+    <!-- ============================== MAIN =================================== -->
+    <div class="main">
+      <header class="hud">
+        <div class="hud-left">
+          <button class="icon-btn mobile-only" id="mobile-menu" title="Menu"><svg><use href="#i-tree"/></svg></button>
+          <span class="hud-title">Cold-Chain Twin <span class="ver">v2.4</span></span>
+          <span class="status-pill" id="system-status"><i class="dot"></i><span>Connecting…</span></span>
+        </div>
+        <div class="hud-right">
+          <span class="hud-clock" id="hud-clock">--:--:--</span>
+          <label class="role-select" title="Role is assigned to your account">
+            <select id="role-select" disabled>
+              <option value="operator">Warehouse Operator</option>
+              <option value="engineer">Maintenance Engineer</option>
+              <option value="admin">System Admin</option>
+            </select>
+            <svg><use href="#i-chev-down"/></svg>
+          </label>
+          <button class="icon-btn" id="btn-apps" title="Export CSV"><svg><use href="#i-grid"/></svg></button>
+          <div class="bell-wrap">
+            <button class="icon-btn" id="btn-bell" title="Active alarms"><svg><use href="#i-bell"/></svg><span class="badge" id="bell-badge" hidden>0</span></button>
+            <div class="dropdown" id="bell-dropdown" hidden>
+              <div class="dropdown-head">Active alarms <button class="link" id="ack-all">Acknowledge all</button></div>
+              <ul id="bell-list"></ul>
+            </div>
+          </div>
+          <button class="icon-btn" id="theme-toggle" title="Toggle dark / light theme"><svg><use href="#i-sun"/></svg></button>
+          <span class="profile"><svg><use href="#i-user"/></svg><span id="profile-name">Operator</span><svg class="chev"><use href="#i-chev-down"/></svg></span>
+        </div>
+      </header>
+
+      <div class="workspace">
+        <!-- ========================== VIEWPORT ================================ -->
+        <section class="viewport-panel">
+          <div class="tabs" role="tablist">
+            <button class="tab active" role="tab" data-tab="operations"><svg><use href="#i-cube"/></svg>Operations Viewport</button>
+            <button class="tab" role="tab" data-tab="diagnostics"><svg><use href="#i-brain"/></svg>AI Diagnostics</button>
+            <button class="tab" role="tab" data-tab="audit"><svg><use href="#i-list"/></svg>Audit / History</button>
+          </div>
+
+          <div class="viewport" id="viewport">
+            <!-- three.js WebGL canvas + CSS2D label layer are injected here -->
+            <div class="vp-toolbar">
+              <div class="search">
+                <svg><use href="#i-search"/></svg>
+                <input id="sensor-search" type="search" placeholder="Search sensors…" autocomplete="off" />
+                <ul class="search-results" id="search-results" hidden></ul>
+              </div>
+            </div>
+            <div class="vp-tools" aria-label="Camera">
+              <button class="icon-btn" id="cam-reset" title="Isometric view"><svg><use href="#i-target"/></svg></button>
+              <button class="icon-btn" id="cam-top" title="Top view"><svg><use href="#i-top"/></svg></button>
+              <button class="icon-btn" id="cam-front" title="Front (door) view"><svg><use href="#i-front"/></svg></button>
+              <button class="icon-btn active" id="toggle-labels" title="Toggle sensor labels"><svg><use href="#i-tag"/></svg></button>
+              <button class="icon-btn" id="toggle-rotate" title="Auto-rotate"><svg><use href="#i-rotate"/></svg></button>
+            </div>
+            <div class="vp-badge" id="view-badge" hidden></div>
+            <div class="seg sm horizon-seg" id="horizon-seg" role="group" aria-label="Forecast horizon" title="Show the twin's predicted thermal field (p50)">
+              <button data-h="0" class="active">Now</button><button data-h="10">+10 min</button><button data-h="20">+20 min</button><button data-h="30">+30 min</button>
+            </div>
+            <div class="seg sm view-seg" id="view-seg" role="group" aria-label="Twin view">
+              <button data-view="prototype" class="active" title="Physical prototype, 1:1 (V)">Prototype</button>
+              <button data-view="warehouse" title="Full-scale cold room the prototype represents, 1:20 (V)">Warehouse</button>
+            </div>
+            <div class="legend" id="legend">
+              <div class="legend-ticks" id="legend-ticks"></div>
+              <div class="legend-bar"></div>
+              <div class="legend-unit">°C</div>
+            </div>
+            <div class="vp-footer" id="vp-footer">
+              <span><i class="sw ice"></i>IDW thermal field · p=2</span>
+              <span id="vp-fps">-- fps</span>
+            </div>
+            <div class="conn-toast" id="conn-toast" hidden>
+              <svg><use href="#i-alert"/></svg><span>Edge gateway unreachable – retrying…</span>
+            </div>
+
+            <!-- ======================= OVERLAY: AI DIAGNOSTICS ===================== -->
+            <div class="overlay" id="panel-diagnostics" hidden>
+              <div class="overlay-head">
+                <div>
+                  <h3>AI Diagnostics</h3>
+                  <p class="muted">Hybrid Isolation Forest + statistical envelope · 9-feature rolling window · inference on Raspberry Pi edge</p>
+                </div>
+                <button class="icon-btn" data-tab="operations" title="Close"><svg><use href="#i-x"/></svg></button>
+              </div>
+              <div class="diag-grid" id="diag-grid"><!-- shelf cards --></div>
+              <div class="card whatif-card">
+                <div class="card-head"><span>What-if simulation · grey-box digital twin</span><span class="muted small">baseline vs scenario, Monte-Carlo p05–p95</span></div>
+                <div class="whatif-form">
+                  <label>Shelf <select id="wi-shelf"></select></label>
+                  <label>Scenario
+                    <select id="wi-scenario">
+                      <option value="cooler_fail">Cooling unit fails now</option>
+                      <option value="door_open">Door left open (minutes)</option>
+                      <option value="gasket_leak">Door-seal leak (× heat leak)</option>
+                      <option value="room_hot">Room hotter (+ °C)</option>
+                    </select>
+                  </label>
+                  <label>Magnitude <input id="wi-mag" type="number" min="0.5" max="60" step="0.5" value="5" /></label>
+                  <label>Horizon
+                    <select id="wi-min"><option value="30">30 min</option><option value="60" selected>60 min</option><option value="120">120 min</option></select>
+                  </label>
+                  <button class="btn primary" id="wi-run"><svg><use href="#i-bolt"/></svg>Simulate</button>
+                </div>
+                <canvas id="wi-chart" class="chart tall"></canvas>
+                <div class="whatif-result" id="wi-result">Runs the identified twin forward from the shelf's current state.</div>
+              </div>
+              <div class="model-card" id="model-card"></div>
+            </div>
+
+            <!-- ======================= OVERLAY: AUDIT / HISTORY ==================== -->
+            <div class="overlay" id="panel-audit" hidden>
+              <div class="overlay-head">
+                <div>
+                  <h3>Audit / History</h3>
+                  <p class="muted">SQLite audit trail on the edge gateway · alarm acknowledgement · CSV export</p>
+                </div>
+                <div class="overlay-actions">
+                  <div class="seg" id="range-seg">
+                    <button data-min="15">15 m</button><button data-min="60" class="active">1 h</button><button data-min="360">6 h</button><button data-min="1440">24 h</button>
+                  </div>
+                  <a class="btn" id="export-csv" href="/api/export.csv?hours=24" download><svg><use href="#i-download"/></svg>CSV</a>
+                  <button class="icon-btn" data-tab="operations" title="Close"><svg><use href="#i-x"/></svg></button>
+                </div>
+              </div>
+              <div class="kpi-row" id="kpi-row"></div>
+              <div class="card chart-card">
+                <div class="card-head"><span>Mean shelf temperature</span><span class="muted" id="hist-meta"></span></div>
+                <canvas id="hist-chart" class="chart tall"></canvas>
+              </div>
+              <div class="card">
+                <div class="card-head">
+                  <span>Event log</span>
+                  <div class="seg sm" id="event-filter">
+                    <button data-sev="" class="active">All</button><button data-sev="critical">Critical</button><button data-sev="warning">Warning</button><button data-sev="info">Info</button>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table class="events">
+                    <thead><tr><th>Time</th><th>Shelf</th><th>Type</th><th>Severity</th><th>Message</th><th></th></tr></thead>
+                    <tbody id="event-rows"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ========================== TELEMETRY DOCK ============================ -->
+        <aside class="dock" id="dock" aria-label="Telemetry">
+          <section class="card asset-card" id="asset-card" hidden>
+            <div class="card-head"><span id="asset-title">Asset</span>
+              <span><span class="chip" id="asset-status">--</span><button class="icon-btn sm" id="asset-close" title="Close"><svg><use href="#i-x"/></svg></button></span>
+            </div>
+            <div id="asset-body"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <span>Real-time Telemetry</span>
+              <div class="seg sm" id="shelf-seg"><!-- shelf buttons --></div>
+            </div>
+            <ul class="telemetry" id="telemetry-list"></ul>
+            <div class="door-row" id="door-row"><svg><use href="#i-door"/></svg><span>Door</span><b id="door-state">--</b></div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><span>Relative Humidity</span><b class="big" id="rh-value">--%</b></div>
+            <div class="muted small">DHT22 · front ambient</div>
+            <canvas id="rh-chart" class="chart"></canvas>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><span>Predictive Maintenance</span></div>
+            <div class="muted small">Windowed anomaly score · Isolation Forest</div>
+            <div class="pm-stats">
+              <div><span class="muted small">Anomaly score</span><b id="pm-score">--</b></div>
+              <div><span class="muted small">dT/dt</span><b id="pm-drift">--</b></div>
+              <div><span class="muted small">Time-to-breach</span><b id="pm-ttb">--</b></div>
+            </div>
+            <canvas id="score-chart" class="chart"></canvas>
+            <div class="fc-head"><span class="muted small">Digital-twin forecast · p50 with p05–p95 band</span><b class="small" id="fc-meta">--</b></div>
+            <canvas id="fc-chart" class="chart"></canvas>
+            <div class="alerts" id="pm-alerts"></div>
+          </section>
+
+          <section class="card" id="cooling-card">
+            <div class="card-head"><span>Cooling Unit</span><span class="chip" id="cool-state">--</span></div>
+            <div class="muted small">Peltier #1 · thermostat on the node · equivalent of the compressor</div>
+            <div class="pm-stats">
+              <div><span class="muted small">Duty</span><b id="cool-duty">--</b></div>
+              <div><span class="muted small">Cycles / h</span><b id="cool-cycles">--</b></div>
+              <div><span class="muted small">ON for</span><b id="cool-on">--</b></div>
+            </div>
+            <div class="bar duty-bar"><i id="cool-bar"></i></div>
+            <div class="alerts" id="cool-notes"></div>
+          </section>
+
+          <section class="card" id="actuator-card">
+            <div class="card-head"><span>Actuator Override</span><span class="chip" id="act-mode">AUTO</span></div>
+            <div class="muted small" id="act-hint">Edge AI drives buzzer &amp; LED automatically.</div>
+            <div class="act-grid">
+              <button class="btn ghost" data-act="buzzer-on"><svg><use href="#i-bell"/></svg>Buzzer on</button>
+              <button class="btn ghost" data-act="buzzer-off"><svg><use href="#i-x"/></svg>Silence</button>
+              <button class="btn ghost" data-act="led-red"><i class="led red"></i>LED red</button>
+              <button class="btn ghost" data-act="led-green"><i class="led green"></i>LED green</button>
+              <button class="btn ghost" data-act="cooler-off" title="Fault demo: force the cooling unit off"><svg><use href="#i-x"/></svg>Cooler off</button>
+              <button class="btn ghost" data-act="cooler-on" title="Force the cooling unit on"><svg><use href="#i-bolt"/></svg>Cooler on</button>
+              <button class="btn primary wide" data-act="auto"><svg><use href="#i-bolt"/></svg>Return to AI auto</button>
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toasts"></div>
+  <div class="modal" id="help-modal" hidden>
+    <div class="modal-card">
+      <div class="overlay-head"><h3>Shortcuts &amp; help</h3><button class="icon-btn" id="help-close"><svg><use href="#i-x"/></svg></button></div>
+      <table class="kv">
+        <tr><td><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></td><td>Switch tab (Operations / AI / Audit)</td></tr>
+        <tr><td><kbd>[</kbd></td><td>Collapse / expand sidebar</td></tr>
+        <tr><td><kbd>T</kbd></td><td>Toggle dark / light theme</td></tr>
+        <tr><td><kbd>L</kbd></td><td>Toggle 3D sensor labels</td></tr>
+        <tr><td><kbd>R</kbd></td><td>Reset camera</td></tr>
+        <tr><td><kbd>/</kbd></td><td>Search sensors</td></tr>
+        <tr><td>Click a pin</td><td>Focus sensor &amp; select its shelf</td></tr>
+      </table>
+      <h3 style="font-size:13px;margin-top:14px">Heatmap settings</h3>
+      <div class="settings-row"><label for="set-power">IDW power p</label><input id="set-power" type="range" min="1" max="4" step="0.5" value="2" /><output id="out-power">2.0</output></div>
+      <div class="settings-row"><label for="set-opacity">Thermal slice opacity</label><input id="set-opacity" type="range" min="0.3" max="1" step="0.05" value="0.88" /><output id="out-opacity">0.88</output></div>
+      <div class="settings-row"><label for="set-contours">Isotherm contours</label><input id="set-contours" type="checkbox" checked /></div>
+      <p class="muted small">Data path: ESP32 → MQTT (Mosquitto :1883) → edge_service.py (features, Isolation Forest, SQLite) → WebSocket :8765 → this dashboard. REST: FastAPI :8000.</p>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

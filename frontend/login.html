@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in · Cold-Chain Twin</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <div class="login-brand">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18l-9 16z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7.5 8h9M9.5 12h5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      <div>
+        <h1>Cold-Chain Twin</h1>
+        <p class="muted">3D Digital Twin &amp; AI Predictive Maintenance</p>
+      </div>
+    </div>
+
+    <form id="login-form" novalidate>
+      <label class="field">
+        <span>Username</span>
+        <input id="username" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" required autofocus />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <span class="pw-wrap">
+          <input id="password" name="password" type="password" autocomplete="current-password" required />
+          <button type="button" class="link" id="pw-toggle" aria-label="Show password">Show</button>
+        </span>
+      </label>
+      <p class="login-error" id="login-error" role="alert" hidden></p>
+      <button class="btn primary login-submit" type="submit" id="login-submit">Sign in</button>
+    </form>
+
+    <p class="login-foot muted">Accounts are issued by the system admin.<br>
+      First run: <code>python manage_users.py add admin01 --role admin</code></p>
+  </main>
+  <script type="module" src="/src/login.js"></script>
+</body>
+</html>
