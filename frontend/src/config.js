@@ -14,14 +14,19 @@ export const DEFAULT_CONFIG = {
   thresholds: { setpoint_low: 24.5, setpoint_high: 26.5, warn: 29, crit: 32 },
   shelf: { w: 15, d: 30, h: 17 },                            // cm – 3D-printed rack, long side (d) towards the door
   shelves: ['A', 'B'],
-  sensors: [
-    { key: 'rear_left',   label: 'Probe P1 (rear-left corner)',  kind: 'ds18b20', x: -4.5, z: -11 },
-    { key: 'rear_center', label: 'Probe P2 (deck centre)',       kind: 'ds18b20', x: 0,    z: 0 },
-    { key: 'rear_right',  label: 'Probe P3 (rear-right corner)', kind: 'ds18b20', x: 4.5,  z: -11 },
-    { key: 'front_dht',   label: 'DHT22 (front, door side)',     kind: 'dht22',   x: 0,    z: 12.5 },
+  planned_shelves: ['B'],                                    // rack without a node yet
+  smoke: { warn: 300, crit: 350 },                           // MQ-2 raw ADC
+  sensors: [                                                 // keys are stable IDs; labels = physical spot
+    { key: 'rear_left',   label: 'Probe P1 (centre, under the 1st-floor deck)', kind: 'ds18b20', x: 0, z: 0,     y: 5.2,  mount: 'hang' },
+    { key: 'rear_center', label: 'Probe P2 (rear frame, Peltier side)',         kind: 'ds18b20', x: 0, z: -14.8, y: 12.0, mount: 'brace', face: 'out' },
+    { key: 'rear_right',  label: 'Probe P3 (front frame, door side)',           kind: 'ds18b20', x: 0, z: 14.8,  y: 12.0, mount: 'brace', face: 'out' },
+    { key: 'front_dht',   label: 'DHT22 (left inner wall of the box)',          kind: 'dht22',   x: -9.8, z: -3, y: 14,   mount: 'wall' },
   ],
   enclosure: {                                               // shared styrofoam box, inner cm
     w: 37, d: 54, h: 28, wall: 2.5, rack_gap: 2,
+    door: { type: 'garage', w_frac: 0.5, h_frac: 0.62, open_angle: 90, servos: 2 },
+    smoke: { x: -8.5, z: 8 },
+    node: { id: 'esp8266-01', board: 'NodeMCU ESP8266' },
     coolers: [
       { id: 'peltier-1', label: 'Peltier #1', shelf: 'A', status: 'installed' },
       { id: 'peltier-2', label: 'Peltier #2', shelf: 'B', status: 'planned' },

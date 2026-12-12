@@ -35,6 +35,7 @@
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
       <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
       <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+      <symbol id="i-wire" viewBox="0 0 24 24"><path d="M4 6h5v4h6v4h5M4 18h7v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="6" r="1.6" fill="currentColor"/><circle cx="4" cy="18" r="1.6" fill="currentColor"/><circle cx="20" cy="14" r="1.6" fill="currentColor"/></symbol>
       <symbol id="i-brain" viewBox="0 0 24 24"><path d="M9 4.5a3 3 0 0 0-3 3 3 3 0 0 0-1.5 5.3A3 3 0 0 0 7 17.5a2.5 2.5 0 0 0 5 .5V6a2 2 0 0 0-3-1.5zM15 4.5a3 3 0 0 1 3 3 3 3 0 0 1 1.5 5.3 3 3 0 0 1-2.5 4.7 2.5 2.5 0 0 1-5 .5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
       <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m15 15 5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
@@ -148,6 +149,7 @@
               <button class="icon-btn" id="cam-front" title="Front (door) view"><svg><use href="#i-front"/></svg></button>
               <button class="icon-btn active" id="toggle-labels" title="Toggle sensor labels"><svg><use href="#i-tag"/></svg></button>
               <button class="icon-btn" id="toggle-rotate" title="Auto-rotate"><svg><use href="#i-rotate"/></svg></button>
+              <button class="icon-btn" id="toggle-wiring" title="Wiring layer: sensor / actuator connections to the node (W)"><svg><use href="#i-wire"/></svg></button>
             </div>
             <div class="vp-badge" id="view-badge" hidden></div>
             <div class="seg sm horizon-seg" id="horizon-seg" role="group" aria-label="Forecast horizon" title="Show the twin's predicted thermal field (p50)">
@@ -258,6 +260,11 @@
             </div>
             <ul class="telemetry" id="telemetry-list"></ul>
             <div class="door-row" id="door-row"><svg><use href="#i-door"/></svg><span>Door</span><b id="door-state">--</b></div>
+            <div class="door-ctl" id="door-ctl">
+              <button class="btn ghost sm" data-door="open" title="Lift the garage door (servos to 90°)"><svg><use href="#i-door"/></svg>Open door</button>
+              <button class="btn ghost sm" data-door="close" title="Lower and press the door shut"><svg><use href="#i-x"/></svg>Close door</button>
+            </div>
+            <div class="smoke-row" id="smoke-row"><svg><use href="#i-alert"/></svg><span>Smoke / gas (MQ-2)</span><b id="smoke-state">--</b></div>
           </section>
 
           <section class="card">
@@ -296,10 +303,10 @@
             <div class="card-head"><span>Actuator Override</span><span class="chip" id="act-mode">AUTO</span></div>
             <div class="muted small" id="act-hint">Edge AI drives buzzer &amp; LED automatically.</div>
             <div class="act-grid">
-              <button class="btn ghost" data-act="buzzer-on"><svg><use href="#i-bell"/></svg>Buzzer on</button>
-              <button class="btn ghost" data-act="buzzer-off"><svg><use href="#i-x"/></svg>Silence</button>
               <button class="btn ghost" data-act="led-red"><i class="led red"></i>LED red</button>
+              <button class="btn ghost" data-act="led-amber"><i class="led amber"></i>LED yellow</button>
               <button class="btn ghost" data-act="led-green"><i class="led green"></i>LED green</button>
+              <button class="btn ghost" data-act="led-off"><svg><use href="#i-x"/></svg>LEDs off</button>
               <button class="btn ghost" data-act="cooler-off" title="Fault demo: force the cooling unit off"><svg><use href="#i-x"/></svg>Cooler off</button>
               <button class="btn ghost" data-act="cooler-on" title="Force the cooling unit on"><svg><use href="#i-bolt"/></svg>Cooler on</button>
               <button class="btn primary wide" data-act="auto"><svg><use href="#i-bolt"/></svg>Return to AI auto</button>

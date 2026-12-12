@@ -119,4 +119,7 @@ export class TelemetryStore extends Emitter {
   }
 
   isStale(id, ms) { return !this.lastFrameAt[id] || performance.now() - this.lastFrameAt[id] > ms; }
+
+  /** Rack without a node yet (settings PLANNED_SHELVES) that has never sent telemetry. */
+  isPlanned(id) { return (this.config.planned_shelves || []).includes(id) && !this.lastFrameAt[id]; }
 }

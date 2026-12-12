@@ -13,12 +13,14 @@ api.py – REST API + static web server for the Cold-Chain Digital Twin.
     POST /api/events/{id}/ack        acknowledge an alarm     {"user": "manager01"}
     GET  /api/commands               actuator command log
     POST /api/actuators              manual override          {"node_id","buzzer","led","cooler","override"}
+    POST /api/door                   open / close the garage door (any signed-in user) {"node_id","action"}
     GET  /api/export.csv             raw telemetry CSV        ?shelf=A&hours=24
     POST /api/twin/whatif            grey-box what-if forecast {"shelf","scenario","magnitude","minutes"}
     DELETE /api/twin/baseline        re-learn the healthy twin baseline (admin)  ?shelf=A
     GET  /                           built frontend (frontend/dist), /login.html = sign-in page
 
-All /api/* routes except login and health need a valid session; actuators need engineer or admin.
+All /api/* routes except login and health need a valid session; actuators need engineer or admin;
+the door can be operated by any signed-in user (every request is logged with the username).
 Accounts are created with `python manage_users.py add <username> --role admin`.
 
 Run:  uvicorn api:app --host 0.0.0.0 --port 8000      (or: python api.py)
@@ -45,8 +47,7 @@ from pydantic import BaseModel, Field
 
 from coldchain import db
 from coldchain.twin_model import SCENARIOS, BaselineStore, twin_from_rows
-from coldchain.settings import (BACKEND_DIR, ENCLOSURE, SENSORS, SHELF_D, SHELF_H, SHELF_W, asset_register,
-                                settings)
+from coldchain.settings import BACKEND_DIR, layout_block, settings
 
 APP_VERSION = "2.4.0"
 db.ensure_schema(settings.db_path)
@@ -182,11 +183,7 @@ def config():
         "scale": {"min": p.scale_min, "max": p.scale_max},
         "thresholds": {"setpoint_low": p.setpoint_low, "setpoint_high": p.setpoint_high,
                        "warn": p.warn_temp, "crit": p.crit_temp},
-        "shelf": {"w": SHELF_W, "d": SHELF_D, "h": SHELF_H},
-        "enclosure": ENCLOSURE,
-        "sensors": [s.__dict__ for s in SENSORS],
-        "shelves": list(settings.shelves),
-        "assets": asset_register(settings.shelves),
+        **layout_block(),
         "ws_port": settings.ws_port,
         "model": model_report(),
     }
@@ -202,7 +199,7 @@ def history(shelf: str | None = None,
                     AVG(t_rear_right) AS t_rear_right, AVG(t_front) AS t_front, AVG(rh) AS rh,
                     MAX(door) AS door, AVG(t_mean) AS t_mean, AVG(dtdt) AS dtdt,
                     MAX(anomaly_score) AS anomaly_score, MAX(is_anomaly) AS is_anomaly,
-                    MIN(health) AS health, AVG(cooler) AS cooler
+                    MIN(health) AS health, AVG(cooler) AS cooler, MAX(smoke) AS smoke
              FROM telemetry WHERE ts >= :since {shelf_filter}
              GROUP BY shelf_id, CAST(ts / :b AS INTEGER) ORDER BY ts"""
     params = {"b": bucket, "since": since}
@@ -311,18 +308,34 @@ async def actuators(body: ActuatorBody, user: dict = Depends(require_role("engin
         payload["led"] = body.led
     if body.cooler is not None:
         payload["cooler"] = body.cooler
+    return await publish_command(body.node_id, payload, user)
+
+
+async def publish_command(node_id: str, payload: dict, user: dict) -> dict:
+    """Publish one command to coldchain/command/<node> (QoS 1) and record it in the audit table."""
     text = json.dumps(payload)
     auth = {"username": settings.mqtt_user, "password": settings.mqtt_pass} if settings.mqtt_user else None
     try:
         await asyncio.to_thread(
-            mqtt_publish.single, f"{settings.topic_command_prefix}/{body.node_id}", text, qos=1,
+            mqtt_publish.single, f"{settings.topic_command_prefix}/{node_id}", text, qos=1,
             hostname=settings.mqtt_host, port=settings.mqtt_port, auth=auth,
             client_id=f"coldchain-api-{int(time.time() * 1000)}")
     except (OSError, Exception) as exc:  # broker down
         raise HTTPException(503, f"MQTT publish failed: {exc}") from exc
     with get_db() as conn:
-        db.insert_command(conn, body.node_id, text, f"{payload['source']}:{user['username']}")
-    return {"ok": True, "topic": f"{settings.topic_command_prefix}/{body.node_id}", "payload": payload}
+        db.insert_command(conn, node_id, text, f"{payload['source']}:{user['username']}")
+    return {"ok": True, "topic": f"{settings.topic_command_prefix}/{node_id}", "payload": payload}
+
+
+class DoorBody(BaseModel):
+    node_id: str = Field(..., max_length=64, pattern=r"^[A-Za-z0-9_\-]+$")
+    action: Literal["open", "close"]
+
+
+@app.post("/api/door")
+async def door(body: DoorBody, user: dict = Depends(current_user)):
+    """Garage door (two SG90 servos on the node). Any signed-in role; the username is logged."""
+    return await publish_command(body.node_id, {"door": body.action, "source": f"api:{user['role']}"}, user)
 
 
 @app.get("/api/export.csv", dependencies=AUTH)

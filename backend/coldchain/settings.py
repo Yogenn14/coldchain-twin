@@ -84,38 +84,53 @@ PROFILES: dict[str, ThermalProfile] = {
 
 @dataclass(frozen=True)
 class SensorDef:
-    key: str          # payload key
-    label: str        # human label
+    key: str          # payload key (stable ID – MQTT, DB columns, firmware; never renamed)
+    label: str        # human label (physical position)
     kind: str         # "ds18b20" | "dht22"
-    x: float          # cm, shelf-local, +x = right
-    z: float          # cm, shelf-local, -z = rear, +z = front
+    x: float          # cm, shelf-local, +x = right (mirrored for racks right of centre)
+    z: float          # cm, shelf-local, -z = rear (Peltier wall), +z = front (door)
+    y: float = 10.0   # cm above the rack floor (sensor tip)
+    mount: str = "deck"   # "deck" = standoff on the deck | "hang" = under it | "brace" = slanted along the
+                          # end-frame diagonal brace (twin snaps it onto the brace) | "wall" = box wall
+    face: str = "in"      # brace mount: "in" = rack side of the frame | "out" = outer side (door / Peltier)
 
 
-# Physical layout of ONE 3D-printed rack: 15 W (x) x 30 D (z) x 17 H cm, the long side pointing
-# at the enclosure door (+z). Both racks share it. Upper-deck placement, all 2.5 cm above the deck
-# on plastic standoffs (see docs/ARCHITECTURE.md "Rack layout & sensor placement"):
-#   P1 / P3  rear corners, nearest the Peltier cold side  -> supply-air end, left/right imbalance
-#   P2       deck centre                                  -> product core, front-rear gradient
-#   DHT22    front edge facing the door                   -> door infiltration, humidity
-# The keys stay rear_* for the MQTT/DB contract; x/z only drive the 3D twin – the AI never uses them.
+# Physical layout of ONE 3D-printed rack: 15 W (x) x 30 D (z) x 17 H cm, the long side pointing at the
+# enclosure door (+z), two slatted decks (bottom at ~1.4 cm, "1st floor" at ~7.3 cm). As built on the
+# prototype (Dec 2026):
+#   P1  centre, hanging under the 1st-floor deck   -> product core, lower air layer
+#   P2  rear end frame, slanted along the diagonal brace, facing the Peltier -> supply-air end
+#   P3  front end frame, slanted along the diagonal brace, facing the door   -> door end; P3 - P2 = front-rear gradient
+#   DHT22 on the left inner wall of the box        -> box air temperature + humidity
+# The keys are historical IDs (rear_left = P1 ...) kept for the MQTT/DB/AI contract; x/y/z only drive
+# the 3D twin – the AI features never use positions, so moving a sensor here needs no retraining.
 SHELF_W, SHELF_D, SHELF_H = 15.0, 30.0, 17.0
 SENSORS: tuple[SensorDef, ...] = (
-    SensorDef("rear_left",   "Probe P1 (rear-left corner)",  "ds18b20", -4.5, -11.0),
-    SensorDef("rear_center", "Probe P2 (deck centre)",       "ds18b20",  0.0,   0.0),
-    SensorDef("rear_right",  "Probe P3 (rear-right corner)", "ds18b20",  4.5, -11.0),
-    SensorDef("front_dht",   "DHT22 (front, door side)",     "dht22",    0.0,  12.5),
+    SensorDef("rear_left",   "Probe P1 (centre, under the 1st-floor deck)", "ds18b20", 0.0,   0.0,
+              _env("P1_Y", 5.2), "hang"),
+    SensorDef("rear_center", "Probe P2 (rear frame, Peltier side)",         "ds18b20", 0.0, -14.8,
+              _env("P2_Y", 12.0), "brace", "out"),
+    SensorDef("rear_right",  "Probe P3 (front frame, door side)",           "ds18b20", 0.0,  14.8,
+              _env("P3_Y", 12.0), "brace", "out"),
+    SensorDef("front_dht",   "DHT22 (left inner wall of the box)",          "dht22",
+              _env("DHT_X", -9.8), _env("DHT_Z", -3.0), _env("DHT_Y", 14.0), "wall"),
 )
 PROBE_KEYS = ("rear_left", "rear_center", "rear_right")
 
 # Shared EPS (styrofoam) enclosure holding both racks side by side. Inner dimensions in cm –
-# measure your box and override in backend/.env. Door = motorised sliding door in the front
-# (+z) wall; Peltier units are mounted high on the rear (-z) wall, one lined up with each rack.
+# measure your box and override in backend/.env. Door = top-hinged "garage" door in the front (+z)
+# wall, lifted 0-90 deg by two mirrored SG90 servos; Peltier units high on the rear (-z) wall, one
+# lined up with each rack; MQ-2 smoke sensor under the lid; traffic-light LED module on the front.
 ENCLOSURE: dict = {
     "w": _env("ENCLOSURE_W", 37.0),
     "d": _env("ENCLOSURE_D", 54.0),
     "h": _env("ENCLOSURE_H", 28.0),
     "wall": _env("ENCLOSURE_WALL", 2.5),
     "rack_gap": _env("RACK_GAP", 2.0),          # air gap between the two racks
+    "door": {"type": "garage", "w_frac": _env("DOOR_W_FRAC", 0.5), "h_frac": _env("DOOR_H_FRAC", 0.62),
+             "open_angle": 90, "servos": 2},
+    "smoke": {"x": _env("SMOKE_X", -8.5), "z": _env("SMOKE_Z", 8.0)},   # under the lid, facing down
+    "node": {"id": _env("NODE_ID", "esp8266-01"), "board": "NodeMCU ESP8266"},
     "coolers": [
         {"id": "peltier-1", "label": "Peltier #1", "shelf": "A", "status": "installed"},
         {"id": "peltier-2", "label": "Peltier #2", "shelf": "B", "status": _env("PELTIER2_STATUS", "planned")},
@@ -127,45 +142,68 @@ ENCLOSURE: dict = {
 # cold-room component that the prototype part stands for (used by the warehouse view).
 EQUIPMENT_ASSETS: list[dict] = [
     {"id": "peltier-1", "name": "Cooling unit #1", "category": "cooling", "binding": "cooler", "shelf": "A",
-     "model": "TEC1-12706 Peltier + heatsink/fan kit", "spec": "12 V, 6 A max, about 15-20 W usable at small dT",
-     "location": "Rear wall, in line with rack A", "equivalent": "Unit cooler (evaporator) + condensing unit",
+     "model": "TEC1-12706 Peltier + heatsink/fan kit",
+     "spec": "12 V, 6 A max, about 15-20 W usable at small dT. Always on (12 V PSU); logic-level MOSFET on "
+             "D8/GPIO15 planned for the node thermostat",
+     "location": "Rear wall, behind rack A (cold-side fan inside)", "equivalent": "Unit cooler (evaporator) + condensing unit",
      "status": "installed"},
     {"id": "peltier-2", "name": "Cooling unit #2", "category": "cooling", "binding": "cooler", "shelf": "B",
      "model": "TEC1-12706 Peltier + heatsink/fan kit", "spec": "Planned second cooling zone",
      "location": "Rear wall, in line with rack B", "equivalent": "Second unit cooler (redundancy / zoning)",
      "status": ENCLOSURE["coolers"][1]["status"]},
-    {"id": "door", "name": "Door + reed switch", "category": "access", "binding": "door",
-     "model": "Motorised sliding acrylic door, MC-38 reed", "spec": "Reed on GPIO18, LOW = closed",
-     "location": "Front wall", "equivalent": "Insulated dock door with door contact", "status": "installed"},
-    {"id": "esp32-01", "name": "IoT node", "category": "control", "binding": "node",
-     "model": "ESP32 DevKit V1", "spec": "Wi-Fi, MQTT 1 Hz, local fail-safe alarm and thermostat",
+    {"id": "door", "name": "Garage door + reed switch", "category": "access", "binding": "door",
+     "model": "Top-hinged door lifted by 2x SG90 servos (mirrored), magnetic reed switch",
+     "spec": "Servos D4/GPIO2 + D3/GPIO0 (0 deg shut, 90 deg open), reed D0/GPIO16 (HIGH = shut); "
+             "jam / stuck-shut detection by comparing servo command with the reed",
+     "location": "Front wall", "equivalent": "Insulated overhead dock door with door contact", "status": "installed"},
+    {"id": "smoke", "name": "Smoke / gas sensor", "category": "safety", "binding": "smoke",
+     "model": "MQ-2 gas/smoke module (analog out)",
+     "spec": "A0, raw ADC 0-1023; warning >= {w}, critical >= {c}; 60 s pre-heat after power-on",
+     "location": "Under the lid, facing down", "equivalent": "Smoke / refrigerant-leak detector", "status": "installed"},
+    {"id": "node", "name": "IoT node", "category": "control", "binding": "node",
+     "model": "NodeMCU ESP8266 (ESP-12E)", "spec": "Wi-Fi, MQTT 1 Hz, door servo control, local fail-safe alarm",
      "location": "Outside the enclosure", "equivalent": "Field controller / data-logger gateway", "status": "installed"},
-    {"id": "alarm", "name": "Alarm beacon", "category": "control", "binding": "alarm",
-     "model": "Active buzzer + red/green LED", "spec": "GPIO25, GPIO26/27",
-     "location": "Front of enclosure", "equivalent": "Audible-visual alarm beacon", "status": "installed"},
+    {"id": "alarm", "name": "Status light", "category": "control", "binding": "alarm",
+     "model": "3-colour traffic-light LED module", "spec": "Red D5/GPIO14, yellow D6/GPIO12, green D7/GPIO13",
+     "location": "Front wall, top left", "equivalent": "Stack light / alarm beacon", "status": "installed"},
     {"id": "enclosure", "name": "Insulated enclosure", "category": "structure", "binding": None,
      "model": "EPS styrofoam box", "spec": "Inner about {w:.0f} x {d:.0f} x {h:.0f} cm".format(**ENCLOSURE),
      "location": "-", "equivalent": "Insulated sandwich-panel cold room", "status": "installed"},
 ]
 SENSOR_MODELS = {
-    "ds18b20": ("DS18B20 waterproof probe", "+/-0.5 °C, 12-bit (0.0625 °C), OneWire GPIO4",
+    "ds18b20": ("DS18B20 waterproof probe", "+/-0.5 °C, 12-bit (0.0625 °C), OneWire D1/GPIO5",
                 "Temperature logger at a mapping point"),
-    "dht22": ("DHT22 / AM2302", "+/-0.5 °C, +/-2-5 %RH, read every 2 s",
-              "Temperature/humidity transmitter near the door"),
+    "dht22": ("DHT22 / AM2302", "+/-0.5 °C, +/-2-5 %RH, D2/GPIO4, read every 2 s",
+              "Temperature/humidity transmitter"),
 }
 
 
-def asset_register(shelves: tuple[str, ...]) -> list[dict]:
+def asset_register(shelves: tuple[str, ...], planned: tuple[str, ...] = ()) -> list[dict]:
     """Equipment plus one entry per physical sensor, with empty installation/calibration records."""
-    out = [{**a, "installed": None, "calibrated": None} for a in EQUIPMENT_ASSETS]
+    out = [{**a, "spec": a["spec"].format(w=settings.smoke_warn, c=settings.smoke_crit) if a["id"] == "smoke"
+            else a["spec"], "installed": None, "calibrated": None} for a in EQUIPMENT_ASSETS]
     for shelf in shelves:
         for s in SENSORS:
             model, spec, eq = SENSOR_MODELS[s.kind]
             out.append({"id": f"{shelf}:{s.key}", "name": f"Shelf {shelf} - {s.label}", "category": "sensor",
                         "binding": "sensor", "shelf": shelf, "key": s.key, "model": model, "spec": spec,
-                        "location": f"Rack {shelf}, upper deck", "equivalent": eq, "status": "installed",
+                        "location": f"Rack {shelf} - {s.label.split('(', 1)[-1].rstrip(')')}", "equivalent": eq,
+                        "status": "planned" if shelf in planned else "installed",
                         "installed": None, "calibrated": None})
     return out
+
+
+def layout_block() -> dict:
+    """Physical layout shared by GET /api/config and the WebSocket snapshot."""
+    return {
+        "shelf": {"w": SHELF_W, "d": SHELF_D, "h": SHELF_H},
+        "enclosure": ENCLOSURE,
+        "sensors": [s.__dict__ for s in SENSORS],
+        "shelves": list(settings.shelves),
+        "planned_shelves": [s for s in settings.planned_shelves if s in settings.shelves],
+        "smoke": {"warn": settings.smoke_warn, "crit": settings.smoke_crit},
+        "assets": asset_register(settings.shelves, settings.planned_shelves),
+    }
 
 
 @dataclass(frozen=True)
@@ -203,6 +241,8 @@ class Settings:
 
     # --- Rules / actuation --------------------------------------------------
     door_alarm_seconds: int = _env("DOOR_ALARM_SECONDS", 60)
+    smoke_warn: int = _env("SMOKE_WARN", 300)          # MQ-2 raw ADC (0-1023) warning level
+    smoke_crit: int = _env("SMOKE_CRIT", 350)          # ... critical level (matches the node's local rule)
     offline_seconds: float = _env("OFFLINE_SECONDS", 6.0)
     event_cooldown_seconds: int = _env("EVENT_COOLDOWN_SECONDS", 120)
     auto_actuate: bool = _env("AUTO_ACTUATE", True)
@@ -241,6 +281,11 @@ class Settings:
 
     shelves: tuple[str, ...] = field(
         default_factory=lambda: tuple(s.strip() for s in _env("SHELVES", "A,B").split(",") if s.strip())
+    )
+    # racks that physically exist but have no node yet: drawn as "awaiting node", never counted offline.
+    # A planned shelf becomes live automatically as soon as its node publishes telemetry.
+    planned_shelves: tuple[str, ...] = field(
+        default_factory=lambda: tuple(s.strip() for s in _env("PLANNED_SHELVES", "B").split(",") if s.strip())
     )
 
     @property

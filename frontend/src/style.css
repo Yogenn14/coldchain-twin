@@ -568,3 +568,20 @@ body.login-page {
 .login-submit { width: 100%; justify-content: center; padding: 9px; font-size: 14px; }
 .login-foot { margin: 18px 0 0; font-size: 11.5px; line-height: 1.6; text-align: center; }
 .login-foot code { font-family: var(--mono); font-size: 11px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+
+/* ---- prototype hardware (Dec 2026): garage door, MQ-2, traffic light, planned rack, wiring ---- */
+.door-ctl { display: flex; gap: 6px; margin: 6px 0 2px; }
+.door-ctl .btn { flex: 1; justify-content: center; }
+.door-ctl .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.smoke-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-top: 8px; }
+.smoke-row svg { width: 15px; height: 15px; color: var(--muted); }
+.smoke-row span { flex: 1; color: var(--muted); }
+.smoke-row b.warn { color: var(--warn); }
+.smoke-row b.crit { color: var(--crit); }
+#door-state.fault { color: var(--crit); }
+.led.amber { background: #facc15; }
+.shelf-label.planned { opacity: 0.75; border-style: dashed; }
+.shelf-label.planned b { color: var(--muted); }
+.pin-label.planned { opacity: 0.55; filter: grayscale(1); }
+.cooler-label.smoke-label.alert, .cooler-label.door-label.alert { border-color: var(--crit); color: var(--crit); }
+.cooler-label.led-label, .cooler-label.node-label { opacity: 0.85; }

@@ -22,13 +22,14 @@ export function healthClass(h) {
 // ---------------------------------------------------------------- sidebar
 export function buildHierarchy(root, config, onPick, onAsset = null) {
   const equipment = (config.assets || []).filter((a) => a.category !== 'sensor').map((a) => `
-        <li><div class="tree-item" data-asset="${esc(a.id)}">${icon(a.category === 'cooling' ? 'i-bolt' : a.category === 'access' ? 'i-door' : a.category === 'control' ? 'i-chip' : 'i-folder')}<span>${esc(a.name)}</span><span class="val" data-tree-val="asset:${esc(a.id)}">${a.status !== 'installed' ? 'planned' : ''}</span></div></li>`).join('');
+        <li><div class="tree-item" data-asset="${esc(a.id)}">${icon(a.category === 'cooling' ? 'i-bolt' : a.category === 'access' ? 'i-door' : a.category === 'control' ? 'i-chip' : a.category === 'safety' ? 'i-alert' : 'i-folder')}<span>${esc(a.name)}</span><span class="val" data-tree-val="asset:${esc(a.id)}">${a.status !== 'installed' ? 'planned' : ''}</span></div></li>`).join('');
+  const planned = new Set(config.planned_shelves || []);
   const shelves = config.shelves.map((id) => `
     <li>
-      <div class="tree-item" data-shelf="${id}">${icon('i-chev-down').replace('<svg>', '<svg class="caret">')}${icon('i-shelf')}<span>Shelf ${id}</span><span class="val" data-tree-val="${id}">--</span></div>
+      <div class="tree-item" data-shelf="${id}">${icon('i-chev-down').replace('<svg>', '<svg class="caret">')}${icon('i-shelf')}<span>Shelf ${id}</span><span class="val" data-tree-val="${id}">${planned.has(id) ? 'no node' : '--'}</span></div>
       <ul>
         ${config.sensors.map((s) => `<li><div class="tree-item" data-shelf="${id}" data-key="${s.key}">${icon(s.kind === 'dht22' ? 'i-drop' : 'i-thermo')}<span>${esc(SHORT_NAMES[s.key] || s.key)} · ${esc(s.label.replace(/^.*\((.*)\)$/, '$1'))}</span><span class="val" data-tree-val="${id}:${s.key}">--</span></div></li>`).join('')}
-        <li><div class="tree-item" data-shelf="${id}" data-key="door">${icon('i-door')}<span>MC-38 door reed</span><span class="val" data-tree-val="${id}:door">--</span></div></li>
+        <li><div class="tree-item" data-shelf="${id}" data-key="door">${icon('i-door')}<span>Door (reed switch)</span><span class="val" data-tree-val="${id}:door">--</span></div></li>
       </ul>
     </li>`).join('');
   root.innerHTML = `
@@ -75,13 +76,22 @@ export function updateHierarchy(root, store, ui) {
     }
   }
   const door = Object.values(store.shelves).some((f) => f.door);
+  const ef = enclosureFrame(store);
   const d = root.querySelector('[data-tree-val="asset:door"]');
-  if (d) d.textContent = Object.keys(store.shelves).length ? (door ? 'OPEN' : 'closed') : '--';
+  if (d) d.textContent = ef?.door_ctl?.fault ? 'FAULT' : Object.keys(store.shelves).length ? (door ? 'OPEN' : 'closed') : '--';
+  const sm = root.querySelector('[data-tree-val="asset:smoke"]');
+  if (sm) sm.textContent = ef ? (ef.smoke == null ? 'pre-heat' : String(ef.smoke)) : '--';
   root.querySelectorAll('.tree-item[data-shelf]').forEach((e) => {
     const sel = e.dataset.shelf === ui.shelf && ((e.dataset.key || null) === (ui.sensor || null));
     e.classList.toggle('selected', sel);
   });
   root.querySelectorAll('.tree-item[data-asset]').forEach((e) => e.classList.toggle('selected', e.dataset.asset === ui.asset));
+}
+
+/** The frame that carries the enclosure hardware (door servos, MQ-2) – rack A's node on the prototype. */
+export function enclosureFrame(store) {
+  return Object.values(store.shelves).find((f) => f.door_ctl || f.smoke != null)
+    || Object.values(store.shelves).find((f) => 'smoke' in f && 'door_ctl' in f && f.node_id === store.config.enclosure?.node?.id);
 }
 
 export function renderDevices(root, store) {
@@ -94,6 +104,10 @@ export function renderDevices(root, store) {
     rows.push(`<li>${icon('i-server')}<span class="name" title="${esc(n.ip || '')} fw ${esc(n.fw || '')}">${esc(id)}${n.rssi ? ` <span class="muted small">${n.rssi} dBm</span>` : ''}</span>${chip(cls, n.state === 'online' ? 'Live' : n.state)}</li>`);
   }
   for (const id of store.config.shelves) {
+    if (store.isPlanned(id)) {
+      rows.push(`<li>${icon('i-shelf')}<span class="name">Rack ${id} · node not built yet</span>${chip('plain', 'Planned')}</li>`);
+      continue;
+    }
     const f = store.shelves[id];
     const stale = store.isStale(id, 6000);
     const invalid = new Set(f?.ai?.invalid_probes || []);
@@ -117,7 +131,8 @@ export function renderHealthCard(store, ui) {
   const h = f?.ai?.health;
   card.className = `health-card ${stale ? '' : healthClass(h)}`;
   $('#health-value').textContent = h != null && !stale ? `${Math.round(h)}%` : '--%';
-  const label = !f ? 'Awaiting telemetry…' : stale ? 'Shelf offline' :
+  const label = store.isPlanned(ui.shelf) ? `Rack ${ui.shelf} has no node yet – add a second ESP8266 (SHELF_ID "${ui.shelf}")` :
+    !f ? 'Awaiting telemetry…' : stale ? 'Shelf offline' :
     !f.ai?.ready ? f.ai?.advice || 'Calibrating baseline…' :
     h >= 85 && f.ai.label === 'Normal' ? 'Healthy – no action required' : `(${f.ai.label}${f.ai.advice && f.ai.label !== 'Normal' ? ` – ${f.ai.advice}` : ''})`;
   $('#health-label').textContent = label;
@@ -147,15 +162,32 @@ export function renderDock(store, ui, charts) {
       <div class="bar"><i style="width:${f?.dht?.rh ?? 0}%;background:var(--accent)"></i></div></li>`);
   list.innerHTML = items.join('');
 
+  const ef = enclosureFrame(store);
+  const ctl = ef?.door_ctl;
   const door = $('#door-state');
-  door.textContent = !f ? '--' : f.door ? `OPEN ${Math.round(f.door_open_s || 0)} s` : 'Closed';
-  door.className = f?.door ? 'open' : 'closed';
+  const fault = ctl?.fault === 'jammed' ? 'JAMMED / FORCED OPEN' : ctl?.fault === 'stuck_shut' ? 'STUCK SHUT' : '';
+  const anyF = f || ef;
+  door.textContent = fault || (!anyF ? '--' : anyF.door ? `OPEN ${Math.round(anyF.door_open_s || 0)} s` : 'Closed');
+  door.className = fault ? 'fault' : anyF?.door ? 'open' : 'closed';
+  const node = ef?.node_id;
+  $('#door-ctl').querySelectorAll('button').forEach((b) => {
+    b.disabled = !node || store.isStale(ef.shelf_id, 6000) || (b.dataset.door === 'open' ? ctl?.cmd === 1 : ctl?.cmd === 0 && !fault);
+    b.title = node ? `${b.dataset.door === 'open' ? 'Lift' : 'Lower'} the garage door on ${node}` : 'No node with door servos online';
+  });
+  const smoke = $('#smoke-state');
+  const sth = store.config.smoke || { warn: 300, crit: 350 };
+  const sv = ef?.smoke;
+  smoke.textContent = !ef ? '--' : sv == null ? 'pre-heating' : `${sv} ${sv >= sth.crit ? '· ALARM' : sv >= sth.warn ? '· rising' : '· clear'}`;
+  smoke.className = sv == null ? '' : sv >= sth.crit ? 'crit' : sv >= sth.warn ? 'warn' : '';
   $('#rh-value').textContent = fmt(f?.dht?.rh, 0, '%');
 
   const h = store.history[ui.shelf];
   if (h) {
     charts.rh.setData([{ x: h.ts, y: h.rh, color: '#3b82f6' }]);
     charts.score.setData([{ x: h.ts, y: h.score, color: '#f5b031' }]);
+  } else {
+    charts.rh.setData([]);           // no history for this shelf (e.g. planned rack) – don't show the previous one
+    charts.score.setData([]);
   }
   const ai = f?.ai;
   $('#pm-score').textContent = ai?.ready ? ai.anomaly_score.toFixed(2) : '--';
@@ -164,7 +196,10 @@ export function renderDock(store, ui, charts) {
   renderForecast(f, h, charts.fc, thresholds);
 
   const alerts = [];
-  if (!f) alerts.push(['ok', 'i-check', 'Waiting for first telemetry frame']);
+  if (sv != null && sv >= sth.warn) alerts.push([sv >= sth.crit ? 'crit' : 'warn', 'i-alert', `Smoke / gas: MQ-2 ${sv} (${sv >= sth.crit ? 'critical' : 'warning'} ≥ ${sv >= sth.crit ? sth.crit : sth.warn})`]);
+  if (fault) alerts.push([ctl.fault === 'jammed' ? 'crit' : 'warn', 'i-door', ctl.fault === 'jammed' ? 'Door forced open / jammed while commanded shut' : 'Door did not lift – check servo horns / hinge']);
+  if (store.isPlanned(ui.shelf)) alerts.push(['ok', 'i-check', `Rack ${ui.shelf}: awaiting its node (planned)`]);
+  else if (!f) alerts.push(['ok', 'i-check', 'Waiting for first telemetry frame']);
   else if (store.isStale(ui.shelf, 6000)) alerts.push(['crit', 'i-alert', `Shelf ${ui.shelf} offline – no telemetry`]);
   else {
     if (!ai?.ready) alerts.push(['ok', 'i-check', ai?.advice || 'Calibrating baseline']);
@@ -202,7 +237,9 @@ export function renderEquipment(store, ui) {
   const notes = [];
   if (cond.cooling) notes.push(['warn', 'Running but temperature still rising – check Peltier, heatsink fan, seal']);
   if (cond.duty) notes.push(['warn', `Overworked: duty ${fmt(eq?.duty_pct, 0, '%')} – possible gasket leak or degraded cooling`]);
-  if (!notes.length && eq?.cooler != null) notes.push(['ok', `Duty over last ${fmt(eq.window_min, 0)} min · thermostat on the node (26.5 / 24.5 °C)`]);
+  if (!notes.length && eq?.cooler != null) notes.push(['ok', eq.control === 'fixed'
+    ? 'Peltier wired straight to 12 V – runs continuously (100 % duty is normal); node thermostat once the MOSFET is fitted'
+    : `Duty over last ${fmt(eq.window_min, 0)} min · thermostat on the node (26.5 / 24.5 °C)`]);
   if (eq == null || eq.cooler == null) notes.push(['ok', 'Node does not report cooler state yet (firmware ≥ 2.5.0)']);
   $('#cool-notes').innerHTML = notes.map(([c, t]) => `<div class="alert ${c}">${icon(c === 'ok' ? 'i-check' : 'i-alert')}<span>${esc(t)}</span></div>`).join('');
 }
@@ -232,15 +269,27 @@ export function renderAssetCard(store, ui) {
     }
   } else if (a.binding === 'door') {
     const open = Object.values(store.shelves).find((x) => x.door);
-    live.push(['State', open ? `OPEN ${Math.round(open.door_open_s || 0)} s` : 'Closed']);
+    const ctl = enclosureFrame(store)?.door_ctl;
+    live.push(['Reed switch', open ? `OPEN ${Math.round(open.door_open_s || 0)} s` : 'Shut'],
+      ['Servo command', ctl ? (ctl.cmd ? 'OPEN' : 'CLOSE') : '--'], ['Servo angle', ctl?.angle != null ? `${Math.round(ctl.angle)}°` : '--'],
+      ['Fault', ctl?.fault === 'jammed' ? 'Jammed / forced open' : ctl?.fault === 'stuck_shut' ? 'Stuck shut' : 'None']);
+  } else if (a.binding === 'smoke') {
+    const ef = enclosureFrame(store);
+    const th = store.config.smoke || { warn: 300, crit: 350 };
+    const v = ef?.smoke;
+    live.push(['Reading (raw ADC)', !ef ? '--' : v == null ? 'pre-heating' : String(v)],
+      ['Status', v == null ? '--' : v >= th.crit ? 'CRITICAL' : v >= th.warn ? 'Warning' : 'Clear'],
+      ['Thresholds', `warn ${th.warn} · crit ${th.crit}`]);
   } else if (a.binding === 'node') {
-    const n = store.status?.nodes?.[a.id];
-    live.push(['State', n?.state || '--'], ['Signal', n?.rssi ? `${n.rssi} dBm` : '--'], ['Firmware', n?.fw || '--'],
-      ['IP', n?.ip || '--'], ['Control', n?.manual_override ? 'Manual override' : 'Auto']);
+    const nodes = store.status?.nodes || {};
+    const id = nodes[store.config.enclosure?.node?.id] ? store.config.enclosure.node.id : Object.keys(nodes)[0];
+    const n = nodes[id];
+    live.push(['Node', id || '--'], ['State', n?.state || '--'], ['Signal', n?.rssi ? `${n.rssi} dBm` : '--'], ['Firmware', n?.fw || '--'],
+      ['IP', n?.ip || '--'], ['Cooler control', n?.cooler_ctl || '--'], ['Control', n?.manual_override ? 'Manual override' : 'Auto']);
   } else if (a.binding === 'alarm') {
     const lv = Object.values(store.shelves).map((x) => x.alarm?.level || 'normal');
     const level = lv.includes('critical') ? 'critical' : lv.includes('warning') ? 'warning' : 'normal';
-    live.push(['Beacon', level === 'critical' ? 'RED + buzzer' : level === 'warning' ? 'AMBER' : 'GREEN']);
+    live.push(['Light', level === 'critical' ? 'RED' : level === 'warning' ? 'YELLOW' : 'GREEN']);
   }
   const rec = (v) => (v ? esc(v) : '<span class="muted">not recorded</span>');
   $('#asset-title').textContent = a.name;

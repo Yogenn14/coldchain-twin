@@ -16,3 +16,6 @@ frontend/dist/
 .idea/
 Thumbs.db
 .DS_Store
+
+# firmware credentials (local only)
+firmware/**/secrets.h

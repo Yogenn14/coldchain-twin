@@ -25,6 +25,9 @@ export class TwinScene {
     this.shelves = new Map();
     this.enclosure = null;
     this.doors = {};            // shelf id -> last reed state; the enclosure door is open if any is
+    this.levels = {};           // shelf id -> alarm level (status light shows the worst)
+    this.wiring = null;         // optional wiring layer (sensor/actuator -> node), off by default
+    this.wiringOn = false;
     this.autoRotate = false;
     this.fly = null;
     this.frames = 0;
@@ -114,6 +117,9 @@ export class TwinScene {
       this.warehouse = new WarehouseView(enc, this.config.shelf, racks, this.config.sensors, this.onAsset);
       this.scene.add(this.warehouse.group);
     }
+    const planned = new Set(this.config.planned_shelves || []);
+    for (const [id, s] of this.shelves) if (planned.has(id)) s.setPlanned(true);
+    this.#buildWiring();
     this.setMode(this.mode);
     this.span = enc ? Math.max(enc.w, enc.d) + 2 * enc.wall : ids.length * pitch;
     if (this.themeColors) {
@@ -129,6 +135,7 @@ export class TwinScene {
     const wh = this.mode === 'warehouse';
     if (this.enclosure) this.enclosure.group.visible = !wh;
     if (this.warehouse) this.warehouse.group.visible = wh;
+    if (this.wiring) this.wiring.visible = this.wiringOn && !wh;
     for (const s of this.shelves.values()) s.setMode(this.mode);
     this.labels.domElement.classList.toggle('mode-warehouse', wh);
   }
@@ -147,12 +154,56 @@ export class TwinScene {
     const ai = frame.ai || {};
     shelf?.setAttention(ai.is_anomaly || ai.anomaly_score >= 0.5 ? ai.sensor_weights : null);
     this.doors[frame.shelf_id] = frame.door ? 1 : 0;
+    if (frame.door_ctl) this.doorCtl = frame.door_ctl;      // only the node with the servos reports it
+    this.levels[frame.shelf_id] = frame.alarm?.level || 'normal';
     const open = Object.values(this.doors).some(Boolean);
     const cooler = frame.equipment?.cooler ?? null;
     for (const v of [this.enclosure, this.warehouse]) {
-      v?.setDoor(open);
+      v?.setDoor(open, this.doorCtl);
       v?.setCooler(frame.shelf_id, cooler);
     }
+    const lv = Object.values(this.levels);
+    this.enclosure?.setLed(lv.includes('critical') ? 'critical' : lv.includes('warning') ? 'warning' : 'normal');
+    if ('smoke' in frame) this.enclosure?.setSmoke(frame.smoke, this.config.smoke);
+  }
+
+  // -------------------------------------------------------------- wiring
+  /**
+   * Schematic wiring layer: one clean polyline per connection from each sensor/actuator up over the
+   * box rim and across to the NodeMCU, coloured by bus. Planned racks have no node and no wires.
+   */
+  #buildWiring() {
+    if (this.wiring) { this.wiring.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); this.wiring.removeFromParent(); }
+    this.wiring = null;
+    const enc = this.enclosure;
+    if (!enc) return;
+    this.scene.updateMatrixWorld(true);
+    const COL = { onewire: 0xfacc15, dht: 0x22c55e, servo: 0xf97316, smoke: 0xa855f7, led: 0x38bdf8, reed: 0xe5e7eb };
+    const { node, items } = enc.wireAnchors();
+    const planned = new Set(this.config.planned_shelves || []);
+    for (const [id, s] of this.shelves) {
+      if (planned.has(id)) continue;
+      for (const sen of s.sensors) items.push({ pos: s.sensorWorldPosition(sen.key), kind: sen.kind === 'dht22' ? 'dht' : 'onewire' });
+    }
+    const rimY = this.config.enclosure.h + this.config.enclosure.wall + 1.2;
+    const group = new THREE.Group();
+    group.name = 'wiring';
+    items.forEach((it, i) => {
+      const lift = rimY + (i % 4) * 0.5;               // fan the cables out a little over the rim
+      const pts = [it.pos, new THREE.Vector3(it.pos.x, lift, it.pos.z), new THREE.Vector3(node.x, lift, node.z), node];
+      const mat = new THREE.LineDashedMaterial({ color: COL[it.kind] ?? 0xffffff, dashSize: 0.9, gapSize: 0.4, transparent: true, opacity: 0.9 });
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
+      line.computeLineDistances();
+      group.add(line);
+    });
+    group.visible = this.wiringOn && this.mode !== 'warehouse';
+    this.scene.add(group);
+    this.wiring = group;
+  }
+
+  setWiring(on) {
+    this.wiringOn = on;
+    if (this.wiring) this.wiring.visible = on && this.mode !== 'warehouse';
   }
 
   setStale(id, stale) { this.shelves.get(id)?.setStale(stale); }

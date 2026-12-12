@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 """
-simulate_esp.py – virtual ESP32 acquisition node for hardware-free testing.
+simulate_esp.py – virtual acquisition node (NodeMCU ESP8266) for hardware-free testing.
 
-Publishes exactly the same MQTT contract as firmware_esp32.ino:
+Publishes exactly the same MQTT contract as firmware/coldchain_node/coldchain_node.ino:
 
-    coldchain/telemetry          {"node_id","shelf_id","seq","ts","probes":{...},"dht":{"t","rh"},"door","rssi"}
+    coldchain/telemetry          {"node_id","shelf_id","seq","ts","probes":{...},"dht":{"t","rh"},"door","cooler",
+                                  "smoke","door_cmd","door_angle","door_fault","rssi"}
     coldchain/status/<node_id>   {"state":"online","ip","fw"}   (retained, LWT = offline)
 
-and listens on coldchain/command/<node_id> to print buzzer / LED actuation.
+and listens on coldchain/command/<node_id> for LED / cooler / door commands. The enclosure-level
+hardware (MQ-2 smoke sensor, garage-door servos + reed) is reported on the FIRST shelf only, as on the
+real prototype where it is wired to node A.
 
 Examples
     python simulate_esp.py                                  # 2 shelves, normal operation
     python simulate_esp.py --scenario demo                  # scripted viva demo (door, leak, hotspot…)
     python simulate_esp.py --scenario gasket_leak --shelf B --after 90
     python simulate_esp.py --speed 10                       # 10x faster (fills history quickly)
+    python simulate_esp.py --scenario smoke --after 120     # MQ-2 smoke alarm
+    python simulate_esp.py --scenario door_jam --after 60   # door forced open while commanded shut
 
 Interactive commands while running (type + Enter):
-    door A 45            open shelf A door for 45 s
+    door A 45            open shelf A door for 45 s (as if the servo opened it)
+    gate open|close      garage-door servo command (same as the dashboard button)
+    jam / unjam          door forced open while the servo is commanded shut
+    smoke on|off         start / stop a smoke-gas event at the MQ-2
     fault B gasket_leak  activate fault  (gasket_leak|compressor_fail|airflow_block|sensor_fault|door_stuck)
     clear B              clear all faults on shelf B
     drop A / resume A    stop / resume publishing shelf A (offline test)
@@ -45,8 +53,12 @@ DEMO_SCRIPT = [  # (seconds from start, action, shelf, arg)
     (1700, "clear", "A", None),
     (1800, "fault", "B", "sensor_fault"),
     (1920, "clear", "B", None),
+    (1400, "smoke", None, "on"),
+    (1520, "smoke", None, "off"),
     (2000, "fault", "A", "compressor_fail"),
     (2600, "clear", "A", None),
+    (2700, "jam", None, None),
+    (2780, "unjam", None, None),
     (2900, "restart", None, None),
 ]
 
@@ -65,6 +77,12 @@ class VirtualNode:
         self.running = True
         self.t_start = time.time()
         self.script_pos = 0
+        self.first = next(iter(self.shelves))      # shelf that carries the enclosure hardware (node A)
+        self.door_manual: int | None = None        # servo command from the API; None = follows the door
+        self.mismatch_s = 0.0                      # how long servo command and reed have disagreed
+        self.smoke_base = random.uniform(120, 170)  # clean-air MQ-2 reading
+        self.smoke_extra = 0.0
+        self.smoke_on = False
 
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"{self.node_id}-{random.randint(0, 9999)}")
         if settings.mqtt_user:
@@ -77,7 +95,8 @@ class VirtualNode:
     # ------------------------------------------------------------------ mqtt
     def on_connect(self, client, userdata, flags, reason_code, properties):
         print(f"[sim] connected to {self.args.host}:{self.args.port} rc={reason_code}")
-        client.publish(self.status_topic, json.dumps({"state": "online", "ip": "127.0.0.1", "fw": "sim-2.4.0"}),
+        client.publish(self.status_topic, json.dumps({"state": "online", "ip": "127.0.0.1", "fw": "sim-2.6.0",
+                                                         "cooler_ctl": "thermostat"}),
                        qos=1, retain=True)
         client.subscribe(f"{settings.topic_command_prefix}/{self.node_id}", qos=1)
 
@@ -92,6 +111,9 @@ class VirtualNode:
                 for sh in self.shelves.values():
                     sh.cooler_override = forced
             print(f"[sim] COOLER  {'thermostat' if forced is None else ('forced ON' if forced else 'forced OFF')}")
+        if cmd.get("door") in ("open", "close"):
+            self.act("gate", None, cmd["door"])
+            return
         buzzer = "ON " if cmd.get("buzzer") else "off"
         print(f"[sim] ACTUATOR  led={cmd.get('led', '-'):5s} buzzer={buzzer} source={cmd.get('source')}"
               f"{'  (manual override)' if cmd.get('override') else ''}")
@@ -102,6 +124,24 @@ class VirtualNode:
             if action == "restart":
                 self.t_start, self.script_pos = time.time(), 0
                 print("[sim] demo script restarting")
+                return
+            if action in ("gate", "jam", "unjam", "smoke"):
+                sh = self.shelves[self.first]
+                if action == "gate":                       # servo command: lift / lower the door
+                    self.door_manual = 1 if arg == "open" else None   # after a close the door follows the servo again
+                    if arg == "open":
+                        sh.open_door(1e9)
+                    else:
+                        sh.door_remaining, sh.door_open = 0.0, False
+                elif action == "jam":                      # forced open while commanded shut
+                    self.door_manual = 0
+                    sh.set_fault("door_stuck")
+                elif action == "unjam":
+                    sh.set_fault("door_stuck", False)
+                    self.door_manual = None
+                else:
+                    self.smoke_on = arg == "on"
+                print(f"[sim] >> {action} {arg or ''}")
                 return
             sh = self.shelves.get(shelf or "")
             if sh is None:
@@ -143,10 +183,28 @@ class VirtualNode:
                     self.act("fault", parts[1].upper(), parts[2])
                 elif cmd in ("clear", "drop", "resume"):
                     self.act(cmd, parts[1].upper())
+                elif cmd == "gate" and parts[1] in ("open", "close"):
+                    self.act("gate", None, parts[1])
+                elif cmd in ("jam", "unjam"):
+                    self.act(cmd, None)
+                elif cmd == "smoke" and parts[1] in ("on", "off"):
+                    self.act("smoke", None, parts[1])
                 else:
                     print(__doc__.split("Interactive commands")[1])
             except (IndexError, ValueError) as exc:
                 print(f"   bad command: {exc}")
+
+    def enclosure_hw(self, door: int, sim_s: int) -> dict:
+        """MQ-2 + garage-door servo fields, computed like the firmware does (1 call per simulated second)."""
+        target = 260.0 if self.smoke_on else 0.0              # smoke drives the raw ADC up by ~260
+        self.smoke_extra += 0.06 * (target - self.smoke_extra)
+        smoke = None if sim_s < 60 else int(self.smoke_base + self.smoke_extra + random.gauss(0, 4))  # pre-heat
+        cmd = door if self.door_manual is None else self.door_manual
+        self.mismatch_s = self.mismatch_s + 1 if cmd != door else 0.0
+        fault = None
+        if self.mismatch_s > 2:                                 # node waits 2 s after the servo settles
+            fault = "jammed" if (cmd == 0 and door) else "stuck_shut"
+        return {"smoke": smoke, "door_cmd": cmd, "door_angle": 90 if cmd else 0, "door_fault": fault}
 
     # ------------------------------------------------------------------ loop
     def run(self) -> None:
@@ -173,6 +231,10 @@ class VirtualNode:
                 elif a.scenario != "normal" and sim_seconds == a.after:
                     if a.scenario == "door":
                         self.act("door", a.shelf, a.door_seconds)
+                    elif a.scenario == "smoke":
+                        self.act("smoke", None, "on")
+                    elif a.scenario == "door_jam":
+                        self.act("jam", None)
                     else:
                         self.act("fault", a.shelf, a.scenario)
 
@@ -187,6 +249,8 @@ class VirtualNode:
                             "ts": int(time.time() * 1000), "probes": s["probes"], "dht": s["dht"],
                             "door": s["door"], "cooler": s["cooler"], "rssi": random.randint(-67, -55),
                         }
+                        if sid == self.first:
+                            payload.update(self.enclosure_hw(s["door"], sim_seconds))
                         if a.dht_fail and random.random() < a.dht_fail:
                             payload["dht"] = {"t": None, "rh": None}
                         self.client.publish(settings.topic_telemetry, json.dumps(payload), qos=0)
@@ -213,10 +277,10 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default=settings.mqtt_host)
     ap.add_argument("--port", type=int, default=settings.mqtt_port)
-    ap.add_argument("--node-id", default="esp32-sim")
+    ap.add_argument("--node-id", default="esp8266-sim")
     ap.add_argument("--shelves", default=",".join(settings.shelves))
     ap.add_argument("--profile", default=settings.profile_name, choices=sorted(PROFILES))
-    ap.add_argument("--scenario", default="normal", choices=["normal", "demo", "door", *FAULTS])
+    ap.add_argument("--scenario", default="normal", choices=["normal", "demo", "door", "smoke", "door_jam", *FAULTS])
     ap.add_argument("--shelf", default="B", help="target shelf for --scenario")
     ap.add_argument("--after", type=int, default=60, help="seconds before scenario starts")
     ap.add_argument("--door-seconds", type=float, default=90)

@@ -16,7 +16,7 @@ import { LineChart } from './ui/charts.js';
 import { STALE_MS, SHORT_NAMES } from './config.js';
 import {
   buildHierarchy, updateHierarchy, renderDevices, renderHealthCard, renderShelfSeg, renderDock,
-  renderDiagnostics, renderKpis, renderEvents, renderBell, toast, renderEquipment, renderAssetCard, renderWhatIf,
+  renderDiagnostics, renderKpis, renderEvents, renderBell, toast, renderEquipment, renderAssetCard, renderWhatIf, enclosureFrame,
 } from './ui/panels.js';
 
 const $ = (s) => document.querySelector(s);
@@ -188,7 +188,7 @@ function renderStatusPill() {
   const text = pill.querySelector('span');
   if (store.state !== 'open') { pill.className = 'status-pill crit'; text.textContent = 'Edge offline'; return; }
   const levels = Object.values(store.status?.shelves || {});
-  const offline = levels.some((s) => !s.online);
+  const offline = levels.some((s) => !s.online && !s.planned);      // a rack without a node is not "offline"
   const crit = levels.some((s) => s.level === 'critical');
   const warn = levels.some((s) => s.level === 'warning');
   if (crit) { pill.className = 'status-pill crit'; text.textContent = 'Critical alarm'; }
@@ -198,7 +198,7 @@ function renderStatusPill() {
 
 // staleness watchdog (desaturates heatmap + marks pins offline)
 setInterval(() => {
-  for (const id of store.config.shelves) scene.setStale(id, store.isStale(id, STALE_MS));
+  for (const id of store.config.shelves) if (!store.isPlanned(id)) scene.setStale(id, store.isStale(id, STALE_MS));
   scheduleRender();
   renderDevices($('#device-list'), store);
 }, 1000);
@@ -354,15 +354,15 @@ function renderActuatorMode() {
   $('#actuator-card').classList.toggle('locked', locked);
   $('#act-hint').textContent = locked
     ? 'Sign in as an Engineer or Admin to override actuators.'
-    : manual ? `Manual override latched on ${node}.` : `Edge AI drives buzzer & LED on ${node || 'node'} automatically.`;
+    : manual ? `Manual override latched on ${node}.` : `Edge AI drives the status light on ${node || 'node'} automatically.`;
 }
 $('#actuator-card').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const node_id = currentNode();
   if (!node_id) { toast({ severity: 'warning', type: 'actuator', message: 'No node online for this shelf' }); return; }
   const map = {
-    'buzzer-on': { buzzer: 1, override: true }, 'buzzer-off': { buzzer: 0, override: true },
-    'led-red': { led: 'red', override: true }, 'led-green': { led: 'green', override: true },
+    'led-red': { led: 'red', override: true }, 'led-amber': { led: 'amber', override: true },
+    'led-green': { led: 'green', override: true }, 'led-off': { led: 'off', override: true },
     'cooler-off': { cooler: 0, override: true }, 'cooler-on': { cooler: 1, override: true },
     auto: { override: false },
   };
@@ -373,6 +373,29 @@ $('#actuator-card').addEventListener('click', async (e) => {
     toast({ severity: 'warning', type: 'actuator', message: `Command failed: ${err.message}` });
   }
 });
+
+// --------------------------------------------------------- garage door
+// Any signed-in user may open/close the door (server-side: POST /api/door, logged with the username).
+$('#door-ctl').addEventListener('click', async (e) => {
+  const b = e.target.closest('button[data-door]'); if (!b || b.disabled) return;
+  const node = enclosureFrame(store)?.node_id;
+  if (!node) { toast({ severity: 'warning', type: 'actuator', message: 'No node with door servos online' }); return; }
+  b.disabled = true;
+  try {
+    await api.door(node, b.dataset.door);
+    toast({ severity: 'info', type: 'actuator', message: `Door ${b.dataset.door} → ${node}` });
+  } catch (err) {
+    toast({ severity: 'warning', type: 'actuator', message: `Door command failed: ${err.message}` });
+  } finally { scheduleRender(); }
+});
+
+// ------------------------------------------------------------ wiring layer
+function setWiring(on) {
+  ui.wiring = on;
+  $('#toggle-wiring').classList.toggle('active', on);
+  scene.setWiring(on);
+}
+$('#toggle-wiring').addEventListener('click', () => setWiring(!ui.wiring));
 
 // ------------------------------------------------------------------ role
 // The server enforces permissions (403 on /api/actuators for operators); this only mirrors them in the UI.
@@ -468,6 +491,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 't') $('#theme-toggle').click();
   else if (k === 'l') $('#toggle-labels').click();
   else if (k === 'r') $('#cam-reset').click();
+  else if (k === 'w') setWiring(!ui.wiring);
   else if (k === 'v') setViewMode(ui.view === 'warehouse' ? 'prototype' : 'warehouse');
   else if (k === '/') { e.preventDefault(); searchInput.focus(); }
   else if (k === 'escape') { modal.hidden = true; $('#bell-dropdown').hidden = true; }

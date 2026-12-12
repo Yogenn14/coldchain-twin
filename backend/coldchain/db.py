@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS telemetry (
     is_anomaly    INTEGER,
     health        REAL,
     label         TEXT,
-    cooler        INTEGER                    -- cooling unit state reported by the node (1 = running)
+    cooler        INTEGER,                   -- cooling unit state reported by the node (1 = running)
+    smoke         INTEGER                    -- MQ-2 raw ADC 0-1023 (NULL = no sensor / pre-heating)
 );
 CREATE INDEX IF NOT EXISTS ix_tel_shelf_ts ON telemetry(shelf_id, ts);
 
@@ -38,7 +39,7 @@ CREATE TABLE IF NOT EXISTS events (
     ts        REAL NOT NULL,
     shelf_id  TEXT,
     node_id   TEXT,
-    type      TEXT NOT NULL,     -- anomaly | threshold | door | offline | probe_fault | actuator | system
+    type      TEXT NOT NULL,     -- anomaly | threshold | door | smoke | offline | probe_fault | actuator | system
     severity  TEXT NOT NULL,     -- info | warning | critical
     message   TEXT NOT NULL,
     value     REAL,
@@ -88,7 +89,7 @@ LOCKOUT_SECONDS = 300
 TELEMETRY_COLS = (
     "ts", "node_id", "shelf_id", "seq", "t_rear_left", "t_rear_center", "t_rear_right",
     "t_front", "rh", "door", "t_mean", "t_spread", "dtdt", "dtdt_long",
-    "anomaly_score", "is_anomaly", "health", "label", "cooler",
+    "anomaly_score", "is_anomaly", "health", "label", "cooler", "smoke",
 )
 
 
@@ -110,9 +111,10 @@ def connect(path: str | Path, readonly: bool = False) -> sqlite3.Connection:
 def _add_missing_columns(conn: sqlite3.Connection) -> None:
     """Additive-only upgrade for databases created before a column existed (keeps accounts and history)."""
     have = {r[1] for r in conn.execute("PRAGMA table_info(telemetry)")}
-    if "cooler" not in have:
-        with conn:
-            conn.execute("ALTER TABLE telemetry ADD COLUMN cooler INTEGER")
+    for col in ("cooler", "smoke"):
+        if col not in have:
+            with conn:
+                conn.execute(f"ALTER TABLE telemetry ADD COLUMN {col} INTEGER")
 
 
 def ensure_schema(path: str | Path) -> None:

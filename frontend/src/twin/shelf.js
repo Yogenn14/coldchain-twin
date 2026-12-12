@@ -3,8 +3,12 @@
  *
  * Geometry follows the 3D-printed boltless rack (15 W × 30 D × 17 H cm, see settings.SHELF_*):
  *   two end frames with slotted uprights and K-pattern diagonal bracing, an open top,
- *   two slatted decks (bottom + mid level), 3 DS18B20 probes and a DHT22 on the upper
- *   deck, a horizontal IDW thermal slice at sensor height and floating CSS2D pins.
+ *   two slatted decks (bottom + "1st floor"), 3 DS18B20 probes and a DHT22 placed as on the
+ *   prototype (settings.SENSORS x/y/z + mount: deck standoff | hanging under the deck | slanted along the
+ *   end-frame diagonal brace, rack or outer side | box wall),
+ *   a horizontal IDW thermal slice at the deck sensor height and floating CSS2D pins.
+ *   Racks right of the centre line are mirrored (their wall sensor sits on the right wall).
+ *   A planned rack (no node yet) is drawn greyed with "awaiting node" until telemetry arrives.
  * The door, Peltier units and styrofoam box belong to the shared Enclosure (enclosure.js).
  *
  * Local origin = floor centre of the rack; +x across, +y up, +z = front (towards the door).
@@ -44,7 +48,9 @@ export class ShelfTwin {
     this.W = w; this.D = d; this.H = h;
     this.deckTops = DECK_LEVELS.map((f) => f * h + BEAM / 2);
     this.heatY = this.deckTops[1] + SENSOR_LIFT;
-    this.sensors = config.sensors.slice(0, MAX_SENSORS);
+    this.mirror = position.x > 0.01 ? -1 : 1;            // right-hand rack: wall sensor on the right wall
+    this.sensors = config.sensors.slice(0, MAX_SENSORS).map((s) => ({ ...s, x: s.x * this.mirror }));
+    this.planned = false;
     this.targets = new Array(MAX_SENSORS).fill(config.scale.min);
     this.valid = new Array(MAX_SENSORS).fill(0);
     this.door = 0;              // last reported reed state – the Enclosure animates the shared door
@@ -167,45 +173,58 @@ export class ShelfTwin {
     const ventMat = this.#track(new THREE.MeshStandardMaterial({ color: 0xc4cad1, roughness: 0.8 }));
     const standoffMat = this.#track(new THREE.MeshStandardMaterial({ color: 0x3a414b, roughness: 0.9 }));
 
+    const deckY = this.deckTops[1];
+    // Upper diagonal brace of the two end frames (front +z / back -z), same geometry as #buildRack():
+    // runs from the top beam at x = -iz down to the 1st-floor deck beam at x = +iz.
+    const Wl = Math.max(this.W, this.D), Ds = Math.min(this.W, this.D);
+    const iz = Ds / 2 - POST, frameZ = Wl / 2 - POST / 2;
+    const braceY0 = H - BEAM, braceY1 = DECK_LEVELS[1] * H + BEAM / 2;
+    const braceA = Math.atan2(braceY0 - braceY1, 2 * iz);              // slope of the brace
     this.sensors.forEach((s, i) => {
-      const anchor = new THREE.Group();
-      anchor.position.set(s.x, this.heatY, s.z);
-      // plastic standoff from the upper deck: keeps the sensor in free air, off the metal deck
-      const standoff = (top, z) => {
-        const m = new THREE.Mesh(this.#track(new THREE.BoxGeometry(0.35, SENSOR_LIFT + top, 0.35)), standoffMat);
-        m.position.set(0, (top - SENSOR_LIFT) / 2, z);
-        anchor.add(m);
-      };
-      if (s.kind === 'dht22') {
-        const body = new THREE.Mesh(this.#track(new THREE.BoxGeometry(1.5, 2.5, 0.8)), dhtMat);
-        body.position.set(0, 0, 0.3);
-        anchor.add(body);
-        for (let r = 0; r < 4; r++) {             // vents face the door / aisle
-          const vent = new THREE.Mesh(this.#track(new THREE.BoxGeometry(1.1, 0.18, 0.05)), ventMat);
-          vent.position.set(0, 0.6 - r * 0.42, 0.72);
-          anchor.add(vent);
-        }
-        standoff(-1.25, 0.3);
-      } else {
-        const probe = new THREE.Mesh(this.#track(new THREE.CylinderGeometry(0.3, 0.3, 2.6, 16)), steel);
-        probe.rotation.x = Math.PI / 2;
-        probe.position.z = 0.6;
-        anchor.add(probe);
-        const tip = new THREE.Mesh(this.#track(new THREE.SphereGeometry(0.3, 16, 8)), steel);
-        tip.position.z = 1.9;
-        anchor.add(tip);
-        const lead = new THREE.Mesh(this.#track(new THREE.CylinderGeometry(0.14, 0.14, 2.2, 8)), cable);
-        lead.rotation.x = Math.PI / 2;
-        lead.position.z = -1.6;
-        anchor.add(lead);
-        standoff(-0.3, -0.2);
+      const mount = s.mount || 'deck';
+      let y = s.y ?? this.heatY, px = s.x, pz = s.z;
+      if (mount === 'brace') {                    // snap onto the brace, inner face of the end frame
+        px = Math.max(-iz * 0.8, Math.min(iz * 0.8, s.x));
+        y = braceY0 + (braceY1 - braceY0) * (px + iz) / (2 * iz);
+        const out = s.face === 'out' ? 1 : -1;  // outer side of the frame (door / Peltier) or rack side
+        pz = Math.sign(s.z || 1) * (frameZ + out * (BRACE / 2 + 0.35));
       }
-
-      this.bodies.push(...anchor.children);
+      const anchor = new THREE.Group();
+      anchor.position.set(px, y, pz);
+      const body = new THREE.Group();             // physical parts (hidden in the warehouse view)
+      anchor.add(body);
+      const add = (geo, mat, x, yy, z) => { const m = new THREE.Mesh(this.#track(geo), mat); m.position.set(x, yy, z); body.add(m); return m; };
+      if (s.kind === 'dht22') {
+        add(new THREE.BoxGeometry(1.5, 2.5, 0.8), dhtMat, 0, 0, 0.3);
+        for (let r = 0; r < 4; r++) add(new THREE.BoxGeometry(1.1, 0.18, 0.05), ventMat, 0, 0.6 - r * 0.42, 0.72);
+        if (mount === 'wall') {
+          body.rotation.y = this.mirror * Math.PI / 2;                           // vents face into the box
+        } else {
+          add(new THREE.BoxGeometry(0.35, Math.max(0.2, y - deckY - 1.25), 0.35), standoffMat, 0, -(y - deckY + 1.25) / 2, 0.3);
+        }
+      } else {
+        const probe = add(new THREE.CylinderGeometry(0.3, 0.3, 2.6, 16), steel, 0, 0, 0.6);
+        probe.rotation.x = Math.PI / 2;
+        add(new THREE.SphereGeometry(0.3, 16, 8), steel, 0, 0, 1.9);
+        const lead = add(new THREE.CylinderGeometry(0.14, 0.14, 2.2, 8), cable, 0, 0, -1.6);
+        lead.rotation.x = Math.PI / 2;
+        if (mount === 'brace') {                  // along the slanted brace, tip down towards the deck
+          add(new THREE.CylinderGeometry(0.14, 0.14, 5.5, 8), cable, 0, 0, -5.4).rotation.x = Math.PI / 2;  // lead up to the corner
+          body.rotation.order = 'ZYX';
+          body.rotation.set(0, Math.PI / 2, -braceA);                            // probe axis (+z) -> along the brace
+        } else if (mount === 'hang') {            // cable-tied under the deck: lead runs up to the deck
+          const drop = Math.max(0.3, deckY - BEAM - y);
+          add(new THREE.CylinderGeometry(0.14, 0.14, drop, 8), cable, 0, drop / 2, -0.6);
+          add(new THREE.BoxGeometry(0.9, 0.25, 0.5), standoffMat, 0, drop, -0.6);   // cable tie
+        } else {
+          add(new THREE.BoxGeometry(0.35, Math.max(0.2, y - deckY - 0.3), 0.35), standoffMat, 0, -(y - deckY + 0.3) / 2, -0.2);
+        }
+      }
+      this.bodies.push(body);
 
       // vertical pin + glowing head
-      // staggered pin heights keep neighbouring badges (P1/P3 of adjacent racks) apart
-      const pinTop = (s.kind === 'dht22' ? H + 1.5 : H + 4 + 3.5 * i) - this.heatY;
+      // staggered pin heights keep neighbouring badges apart
+      const pinTop = (s.kind === 'dht22' ? H + 1.5 : H + 4 + 3.5 * i) - y;
       const lineGeo = this.#track(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, pinTop, 0)]));
       const lineMat = this.#track(new THREE.LineDashedMaterial({ color: 0x8fa3b8, dashSize: 0.5, gapSize: 0.35, transparent: true, opacity: 0.8 }));
       const line = new THREE.Line(lineGeo, lineMat);
@@ -215,10 +234,12 @@ export class ShelfTwin {
       const head = new THREE.Mesh(this.#track(new THREE.SphereGeometry(0.45, 16, 12)), headMat);
       head.position.y = pinTop;
       anchor.add(head);
-      const base = new THREE.Mesh(this.#track(new THREE.RingGeometry(0.5, 0.75, 24)), headMat);
-      base.rotation.x = -Math.PI / 2;
-      base.position.y = 0.02 - SENSOR_LIFT;      // ring sits on the deck under the sensor
-      anchor.add(base);
+      if (mount === 'deck' || mount === 'hang') { // ring on the deck under (deck) / above (hang) the sensor
+        const base = new THREE.Mesh(this.#track(new THREE.RingGeometry(0.5, 0.75, 24)), headMat);
+        base.rotation.x = -Math.PI / 2;
+        base.position.y = deckY + 0.02 - y + (mount === 'hang' ? 0.25 : 0);
+        anchor.add(base);
+      }
 
       // CSS2D badge
       const short = SHORT_NAMES[s.key] || s.key;
@@ -271,6 +292,7 @@ export class ShelfTwin {
    * temperature; when given, the heatmap and pins show the twin's prediction instead of the reading.
    */
   update(frame, thresholds, predicted = null, horizon = 0) {
+    if (this.planned) this.setPlanned(false);    // its node came online
     const probes = frame.probes || {};
     const invalid = new Set(frame.ai?.invalid_probes || []);
     const level = frame.alarm?.level || 'normal';
@@ -307,8 +329,23 @@ export class ShelfTwin {
     this.shelfLabelVal.textContent = health != null ? `${Math.round(health)}%` : '--%';
   }
 
+  /** Rack physically present but its node is not built yet: greyed, no heatmap, "awaiting node". */
+  setPlanned(on) {
+    this.planned = on;
+    this.heatPlane.visible = !on;
+    this.floorHeat.visible = !on;
+    this.shelfLabelEl.className = `shelf-label ${on ? 'planned' : 'offline'}`;
+    this.shelfLabelVal.textContent = on ? 'AWAITING NODE' : '--%';
+    for (const pin of Object.values(this.pins)) {
+      pin.headMat.color.setHex(LEVEL_COLORS.offline);
+      pin.label.classList.toggle('planned', on);
+      if (on) { pin.val.textContent = 'no node'; if (pin.sub) pin.sub.textContent = 'RH --'; }
+    }
+  }
+
   setStale(stale) {
     this.stale = stale;
+    if (this.planned) return;
     if (stale) {
       this.shelfLabelEl.className = 'shelf-label offline';
       this.shelfLabelVal.textContent = 'OFFLINE';

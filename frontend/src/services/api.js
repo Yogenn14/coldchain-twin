@@ -38,6 +38,7 @@ export const api = {
   },
   ack: (id) => request(`/api/events/${id}/ack`, { method: 'POST' }),       // acked_by = session user
   actuate: (body) => request('/api/actuators', { method: 'POST', body: JSON.stringify(body) }),
+  door: (node_id, action) => request('/api/door', { method: 'POST', body: JSON.stringify({ node_id, action }) }),
   whatIf: (body) => request('/api/twin/whatif', { method: 'POST', body: JSON.stringify(body) }),
   resetBaseline: (shelf) => request(`/api/twin/baseline${shelf ? `?shelf=${encodeURIComponent(shelf)}` : ''}`, { method: 'DELETE' }),
   exportUrl: (hours = 24, shelf = '') => `${API_BASE}/api/export.csv?hours=${hours}${shelf ? `&shelf=${shelf}` : ''}`,

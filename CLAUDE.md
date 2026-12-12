@@ -5,7 +5,7 @@ Student: Yogenthirran A/L Jagathesan · Supervisor: Dr. Noor Zuraidin bin Mohd S
 Treat this as degree-level work: code must be runnable, explainable in a viva, and match the thesis (see `docs/ARCHITECTURE.md`).
 
 ## System in one line
-ESP32 (2 shelves × [3 DS18B20 + 1 DHT22] + MC-38 door reed) → MQTT `coldchain/telemetry` 1 Hz → Mosquitto :1883 →
+NodeMCU ESP8266 per rack (3 DS18B20 + 1 DHT22; rack A node also MQ-2 smoke, reed switch, 2×SG90 garage door, traffic-light LEDs) → MQTT `coldchain/telemetry` 1 Hz → Mosquitto :1883 →
 `edge_service.py` (features → Isolation Forest + envelope → rules → SQLite + WebSocket :8765 + MQTT commands) →
 browser 3D twin (Vite + Three.js). `api.py` (FastAPI :8000) serves REST + the built frontend.
 
@@ -22,13 +22,13 @@ backend/
   evaluate_twin.py        -> models/twin_report.json (twin parameter / forecast / RUL accuracy vs physics)
   manage_users.py         CLI for dashboard accounts (users/sessions tables): add | list | passwd | disable | enable | unlock
   edge_service.py         asyncio daemon (aiomqtt + websockets): ingest, AI, rule engine, auto-actuation, DB flush
-  api.py                  FastAPI: /api/health|config|history|stats|events|events/{id}/ack|commands|actuators|export.csv
-  simulate_esp.py         virtual ESP32 (paho), scenarios + interactive stdin fault injection
-firmware/firmware_esp32/firmware_esp32.ino   Arduino C++ (OneWire, DallasTemperature, DHT, PubSubClient, ArduinoJson 7)
+  api.py                  FastAPI: /api/health|config|history|stats|events|events/{id}/ack|commands|actuators|door|export.csv
+  simulate_esp.py         virtual node (paho), scenarios + interactive stdin fault injection (incl. gate/jam/smoke)
+firmware/coldchain_node/coldchain_node.ino   Arduino C++ (OneWire, DallasTemperature, DHT, PubSubClient, ArduinoJson 7, Servo)
 frontend/
   index.html  login.html + src/login.js (sign-in page, 2nd Vite input)  src/main.js (wiring, tabs, roles, theme)  src/style.css (CSS-variable themes)  src/config.js (fallbacks)
   src/services/telemetry.js (WS store)  src/services/api.js (REST)
-  src/twin/scene.js (renderer, OrbitControls, fly-to, view mode)  src/twin/shelf.js (ShelfTwin)  src/twin/enclosure.js (box, door, Peltiers)
+  src/twin/scene.js (renderer, OrbitControls, fly-to, view mode)  src/twin/shelf.js (ShelfTwin)  src/twin/enclosure.js (box, garage door + servos, Peltiers, MQ-2, LED module, NodeMCU)
   src/twin/warehouse.js (1:20 cold-room view, same footprint/data)  src/twin/heatmapMaterial.js (GLSL IDW)
   src/ui/panels.js (DOM renderers)  src/ui/charts.js (canvas charts, no chart lib)
 config/mosquitto.conf · deploy/systemd/*.service · scripts/setup_pi.sh · scripts/dev_up.sh · docs/ARCHITECTURE.md
@@ -42,6 +42,7 @@ cd backend
 ```
 | Task | Command |
 |---|---|
+| **start everything (Windows)** | double-click `start.bat` (edge + api + browser) · `start.bat sim [scenario]` · `start.bat dev` · `stop.bat` |
 | install deps | `python -m pip install -r requirements.txt` |
 | train model (after any change to features/physics/profile) | `python train_model.py` |
 | edge daemon | `python edge_service.py` |
@@ -59,12 +60,16 @@ To reset data: stop edge + api, delete `backend/data/coldchain.db*`.
 ```json
 {"node_id":"esp32-01","shelf_id":"A","seq":1,"ts":1792512884000,
  "probes":{"rear_left":25.1,"rear_center":25.3,"rear_right":25.4},
- "dht":{"t":25.9,"rh":61.2},"door":0,"cooler":1,"rssi":-58}
+ "dht":{"t":25.9,"rh":61.2},"door":0,"cooler":1,"smoke":142,
+ "door_cmd":0,"door_angle":0,"door_fault":null,"rssi":-58}
 ```
 - probe `-127` = DS18B20 disconnected, `85` = power-on value → invalid; `dht.t/rh = null` = DHT read failure.
 - `coldchain/status/<node>` retained `{"state":"online|offline",...}` (LWT offline).
 - `cooler` (optional, fw ≥ 2.5.0) = cooling-unit state; edge derives duty / cycles and the "cooling ineffective" and "overworked" equipment rules (`frame.equipment`).
-- `coldchain/command/<node>` `{"buzzer":0|1,"led":"green|amber|red|off","cooler":0|1,"override":bool,"source":"auto|api:<role>"}` (`cooler` only from the API);
+- `smoke` (optional) = MQ-2 raw ADC 0-1023, `null` during 60 s pre-heat; rules SMOKE_WARN/SMOKE_CRIT (rule-based safety channel, NOT an AI feature).
+- `door_cmd`/`door_angle`/`door_fault` (optional, servo door): fault `"jammed"` (cmd shut, reed open → critical) | `"stuck_shut"` (warning) | null.
+  A node without a `door` key inherits the shared enclosure door. Status may carry `cooler_ctl` `thermostat|fixed|none` (`fixed` ⇒ duty rule skipped).
+- `coldchain/command/<node>` `{"buzzer":0|1,"led":"green|amber|red|off","cooler":0|1,"door":"open|close","override":bool,"source":"auto|api:<role>"}` (`cooler` only from the API; `door` only via `POST /api/door`, any signed-in role);
   `override:true` from api latches manual mode on both edge and firmware until `override:false`.
 
 **WebSocket messages** (edge → `frontend/src/services/telemetry.js`): `snapshot`, `telemetry` (with `ai` + `alarm` blocks), `event`, `status`.
@@ -89,7 +94,8 @@ If you add a field to the `ai` dict in `ai.py`, render it in `ui/panels.js`. `te
   The 3D scene reads `--scene-bg/--scene-grid/--scene-frame/--scene-glass` in `TwinScene.applyTheme()` – add new scene colours there too.
 - Heatmap colour ramp exists in THREE places, keep in sync: GLSL `ramp()` and JS `RAMP` in `heatmapMaterial.js`, `.legend-bar` gradient in `style.css`.
 - Asset register = `settings.EQUIPMENT_ASSETS` + `asset_register()` (sent as `assets`); add new equipment there, not in the frontend.
-- Units in the 3D scene are centimetres; shelf origin = floor centre, +z = door/front. Rack 15 W × 30 D, P1/P3 at rear corners (z = -11), P2 deck centre, DHT22 at z = +12.5 (`settings.SENSORS`). Shared styrofoam box, door and Peltier units live in `twin/enclosure.js`, sized by `settings.ENCLOSURE` (sent as `enclosure` in /api/config and the WS snapshot).
+- Units in the 3D scene are centimetres; shelf origin = floor centre, +z = door/front. Rack 15 W × 30 D; sensor x/y/z + `mount` (deck|hang|brace|wall) come from `settings.SENSORS`. Shared styrofoam box, door and Peltier units live in `twin/enclosure.js`, sized by `settings.ENCLOSURE` (sent as `enclosure` in /api/config and the WS snapshot via `settings.layout_block()`).
+  The optional "Wiring" layer (`W`, off by default) is a schematic of the buses – real cable routing is deliberately not modelled.
 - The WebGL canvas is persistent; tabs only toggle `.overlay` panels – never recreate the renderer on tab change.
 - localStorage access must stay wrapped in try/catch (`storage` helper in main.js).
 
@@ -101,10 +107,13 @@ If you add a field to the `ai` dict in `ai.py`, render it in `ui/panels.js`. `te
 - DB schema changes: edit `db.SCHEMA` + `TELEMETRY_COLS`; existing DB must be deleted (no migrations in this project).
 
 ## Firmware conventions
-- Target ESP32 DevKit (ESP8266 still compiles via `#if defined(ESP8266)` pin map). Non-blocking loop: no `delay()` > a few ms.
+- Target NodeMCU ESP8266, one node per rack (ESP32 still compiles via the `#else` pin map + ESP32Servo). Non-blocking loop: no `delay()` > a few ms.
+- Racks listed in `PLANNED_SHELVES` (default `B`) are shown as "awaiting node", not offline, until their telemetry arrives.
 - DS18B20 conversions async (`setWaitForConversion(false)`), DHT22 read every ≥ 2 s, publish 1 Hz, `mqtt.setBufferSize(512)`.
-- Pins: OneWire GPIO4, DHT A/B GPIO16/17, reed GPIO18 (LOW = closed), buzzer GPIO25, LED R/G GPIO26/27, Peltier MOSFET GPIO23.
-- The thermostat (26.5 / 24.5 °C, 30 s min switch time) runs on the node, not the edge – cooling must survive a gateway outage.
+- Pins (NodeMCU): OneWire D1/GPIO5, DHT22 D2/GPIO4, MQ-2 A0, reed D0/GPIO16 (pull-down, HIGH = shut), servos D4/GPIO2 + D3/GPIO0 (right mirrored),
+  LED red/yellow/green D5/D6/D7 (GPIO14/12/13), Peltier MOSFET D8/GPIO15 (planned – `COOLER_PIN -1` = Peltier always on, `cooler_ctl:"fixed"`).
+- Sensor keys are stable IDs: rear_left = P1 (centre, under 1st-floor deck), rear_center = P2 (back), rear_right = P3 (front), front_dht = DHT22 on the left wall.
+- The thermostat (26.5 / 24.5 °C, 30 s min switch time) runs on the node, not the edge – cooling must survive a gateway outage (active once COOLER_PIN ≥ 0).
 
 ## Before you say "done"
 1. `python -c "import ast,sys; [ast.parse(open(f).read()) for f in sys.argv[1:]]" backend/*.py backend/coldchain/*.py`

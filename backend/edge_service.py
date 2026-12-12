@@ -4,14 +4,21 @@ edge_service.py – Cold-Chain Digital Twin core edge daemon (Raspberry Pi).
 
 Pipeline (one asyncio event loop, no threads):
 
-    ESP32 --MQTT--> Mosquitto :1883 --> [ingest] --> [features dT/dt]
+    ESP8266 node --MQTT--> Mosquitto :1883 --> [ingest] --> [features dT/dt]
         --> [Isolation Forest + envelope] --> [rule engine / alarms]
         --> SQLite (batched, WAL)  +  WebSocket broadcast :8765  +  MQTT commands
 
 Topics
     coldchain/telemetry            ESP32 -> edge   1 Hz JSON per shelf
     coldchain/status/<node_id>     ESP32 -> edge   online/offline (retained + LWT)
-    coldchain/command/<node_id>    edge/api -> ESP32  {"buzzer":0|1,"led":"green|amber|red|off","cooler":0|1}
+    coldchain/command/<node_id>    edge/api -> node  {"buzzer":0|1,"led":"green|amber|red|off","cooler":0|1,
+                                                      "door":"open|close"}   (door from the API only)
+
+Safety & access layer: the node may also report "smoke" (MQ-2 raw ADC, null while pre-heating) and the
+garage-door servo state "door_cmd"/"door_angle"/"door_fault" ("jammed" = commanded shut but the reed reads
+open, "stuck_shut" = commanded open but the reed reads shut). Smoke and door faults raise rule events
+and drive the status light; they are deliberately NOT AI features (safety hazards, not thermal drift).
+The door is shared by both racks: a node without a reed switch inherits the enclosure's door state.
 
 Grey-box twin (coldchain/twin_model.py): per shelf, the heat-leak and cooling coefficients of the
 physical model are re-estimated from the live data, giving a cooling margin vs the healthy baseline,
@@ -48,8 +55,7 @@ from websockets.asyncio.server import ServerConnection, broadcast, serve
 from coldchain import db
 from coldchain.ai import AnomalyEngine
 from coldchain.twin_model import BaselineStore, GreyBoxTwin
-from coldchain.settings import (ENCLOSURE, PROBE_KEYS, SENSORS, SHELF_D, SHELF_H, SHELF_W, asset_register,
-                                settings)
+from coldchain.settings import PROBE_KEYS, layout_block, settings
 
 log = logging.getLogger("edge")
 SEVERITY_RANK = {"normal": 0, "info": 0, "warning": 1, "critical": 2}
@@ -102,6 +108,7 @@ class NodeState:
     rssi: int | None = None
     manual_override: bool = False
     last_cmd: dict | None = None
+    cooler_ctl: str | None = None       # "thermostat" | "fixed" (always on) | "none" – from the status msg
 
 
 class EdgeService:
@@ -118,6 +125,7 @@ class EdgeService:
         self.cooldowns: dict[tuple, float] = {}
         self.recent_events: deque = deque(maxlen=50)
         self.mqtt: aiomqtt.Client | None = None
+        self.enclosure_door = 0                  # shared door: last reed state from any node that has one
         self.msg_count = 0
         self.stop = asyncio.Event()
         self._load_recent_events()
@@ -162,11 +170,7 @@ class EdgeService:
             "scale": {"min": p.scale_min, "max": p.scale_max},
             "thresholds": {"setpoint_low": p.setpoint_low, "setpoint_high": p.setpoint_high,
                            "warn": p.warn_temp, "crit": p.crit_temp},
-            "shelf": {"w": SHELF_W, "d": SHELF_D, "h": SHELF_H},
-            "enclosure": ENCLOSURE,
-            "sensors": [s.__dict__ for s in SENSORS],
-            "shelves": list(settings.shelves),
-            "assets": asset_register(settings.shelves),
+            **layout_block(),
             "model": {k: self.engine.bundle["report"].get(k) for k in
                       ("trained_at", "precision", "recall", "f1", "false_positive_rate")},
         }
@@ -312,8 +316,10 @@ class EdgeService:
         else:
             self.set_condition(st, "cooling", None)
 
-        # rule 2: sustained high duty over a mostly full window -> overworked (leak, door, degraded unit)
-        if len(hist) >= 0.9 * settings.duty_window_s and duty >= settings.duty_warn_pct:
+        # rule 2: sustained high duty over a mostly full window -> overworked (leak, door, degraded unit).
+        # Not applicable when the unit is wired always-on (cooler_ctl "fixed"): 100 % duty is by design.
+        fixed = self.node(node_id).cooler_ctl == "fixed"
+        if not fixed and len(hist) >= 0.9 * settings.duty_window_s and duty >= settings.duty_warn_pct:
             self.set_condition(st, "duty", "warning")
             self.raise_event("equipment", "warning",
                              f"Cooling unit overworked: duty {duty:.0f}% over the last "
@@ -322,7 +328,7 @@ class EdgeService:
         else:
             self.set_condition(st, "duty", None)
 
-        return {"cooler": cooler, "on_s": round(on_s), "duty_pct": round(duty, 1),
+        return {"cooler": cooler, "control": self.node(node_id).cooler_ctl, "on_s": round(on_s), "duty_pct": round(duty, 1),
                 "cycles": cycles, "cycles_per_h": round(cycles / window_h, 1) if window_h >= 0.25 else None,
                 "window_min": round(len(hist) / 60, 1)}
 
@@ -341,7 +347,18 @@ class EdgeService:
         probes = {k: to_float(probes_in.get(k)) for k in PROBE_KEYS}
         dht = msg.get("dht") or {}
         dht_t, dht_rh = to_float(dht.get("t")), to_float(dht.get("rh"))
-        door = 1 if msg.get("door") in (1, True, "1", "open") else 0
+        if "door" in msg:                           # node with the reed switch -> owns the shared door state
+            door = 1 if msg.get("door") in (1, True, "1", "open") else 0
+            self.enclosure_door = door
+        else:                                       # second-rack node without a reed: inherit it
+            door = self.enclosure_door
+        smoke_f = to_float(msg.get("smoke"))
+        smoke = int(smoke_f) if smoke_f is not None else None
+        door_ctl = None
+        if "door_cmd" in msg or "door_fault" in msg:
+            door_ctl = {"cmd": 1 if msg.get("door_cmd") in (1, True, "1", "open") else 0,
+                        "angle": to_float(msg.get("door_angle")),
+                        "fault": str(msg.get("door_fault") or "") or None}
         cooler_raw = msg.get("cooler")
         cooler = 1 if cooler_raw in (1, True, "1", "on") else 0 if cooler_raw in (0, False, "0", "off") else None
 
@@ -399,6 +416,31 @@ class EdgeService:
             st.door_open_since = None
             self.set_condition(st, "door", None)
 
+        # smoke / gas (MQ-2) – safety rule, independent of the thermal AI
+        if smoke is not None and smoke >= settings.smoke_crit:
+            self.set_condition(st, "smoke", "critical")
+            self.raise_event("smoke", "critical", f"Smoke / gas detected: MQ-2 {smoke} ≥ critical {settings.smoke_crit}",
+                             shelf_id, node_id, smoke, key="smoke-crit")
+        elif smoke is not None and smoke >= settings.smoke_warn:
+            self.set_condition(st, "smoke", "warning")
+            self.raise_event("smoke", "warning", f"Smoke / gas rising: MQ-2 {smoke} ≥ warning {settings.smoke_warn}",
+                             shelf_id, node_id, smoke, key="smoke-warn")
+        else:
+            self.set_condition(st, "smoke", None)
+
+        # garage-door actuator vs reed switch (fault decided on the node, after the servo has settled)
+        fault = door_ctl["fault"] if door_ctl else None
+        if fault == "jammed":
+            self.set_condition(st, "door_fault", "critical")
+            self.raise_event("door", "critical", "Door jammed / forced open: servo commanded CLOSED but the reed "
+                             "switch reads OPEN", shelf_id, node_id, key="door-jam")
+        elif fault == "stuck_shut":
+            self.set_condition(st, "door_fault", "warning")
+            self.raise_event("door", "warning", "Door stuck shut: servo commanded OPEN but the reed switch "
+                             "still reads SHUT - check servo horns / hinge", shelf_id, node_id, key="door-stuck")
+        else:
+            self.set_condition(st, "door_fault", None)
+
         if ai["is_anomaly"] and st.anomaly_active and ai["label"] != st.anomaly_label \
                 and ai["label"] not in ("Normal", "Unusual thermal pattern"):
             st.anomaly_label = ai["label"]           # root-cause hypothesis became more specific
@@ -428,6 +470,7 @@ class EdgeService:
             "seq": msg.get("seq"), "device_ts": msg.get("ts"), "rssi": nd.rssi,
             "probes": probes, "dht": {"t": dht_t, "rh": dht_rh}, "door": door,
             "door_open_s": round(now - st.door_open_since, 1) if st.door_open_since else 0,
+            "door_ctl": door_ctl, "smoke": smoke,
             "ai": ai, "equipment": equipment, "twin": st.twin,
             "alarm": {"level": level, "conditions": dict(st.conditions)},
         }
@@ -439,7 +482,7 @@ class EdgeService:
             now, node_id, shelf_id, msg.get("seq"), probes["rear_left"], probes["rear_center"],
             probes["rear_right"], dht_t, dht_rh, door, ai.get("t_mean"), ai.get("t_spread"),
             ai.get("dtdt"), ai.get("dtdt_long"), ai.get("anomaly_score"), int(ai.get("is_anomaly", False)),
-            ai.get("health"), ai.get("label"), cooler,
+            ai.get("health"), ai.get("label"), cooler, smoke,
         ))
         await self.update_actuators(node_id)
 
@@ -455,6 +498,7 @@ class EdgeService:
             info = {"state": text}
         new_state = str(info.get("state", "online")).lower()
         nd.ip, nd.fw = info.get("ip", nd.ip), info.get("fw", nd.fw)
+        nd.cooler_ctl = info.get("cooler_ctl", nd.cooler_ctl)
         if new_state != nd.state:
             sev = "warning" if new_state == "offline" else "info"
             self.raise_event("system", sev, f"Node {node_id} is {new_state}", node_id=node_id, cooldown=False)
@@ -470,6 +514,9 @@ class EdgeService:
             cmd = json.loads(raw)
         except ValueError:
             return
+        if str(cmd.get("source", "")).startswith("api") and cmd.get("door") in ("open", "close"):
+            self.raise_event("actuator", "info", f"Door {cmd['door'].upper()} requested on {node_id} "
+                             f"({cmd.get('source')})", node_id=node_id, cooldown=False)
         if str(cmd.get("source", "")).startswith("api") and "override" in cmd:
             nd = self.node(node_id)
             nd.manual_override = bool(cmd["override"])
@@ -549,10 +596,11 @@ class EdgeService:
             "type": "status", "ts": now, "uptime_s": round(now - self.started),
             "mqtt": self.mqtt is not None, "clients": len(self.clients), "messages": self.msg_count,
             "shelves": {s: {"online": st.online, "node_id": st.node_id,
+                            "planned": s in settings.planned_shelves and not st.last_seen,
                             "age_s": round(now - st.last_seen, 1) if st.last_seen else None,
                             "level": self.alarm_level(st)} for s, st in self.shelves.items()},
             "nodes": {n: {"state": nd.state, "ip": nd.ip, "fw": nd.fw, "rssi": nd.rssi,
-                          "manual_override": nd.manual_override,
+                          "manual_override": nd.manual_override, "cooler_ctl": nd.cooler_ctl,
                           "age_s": round(now - nd.last_seen, 1) if nd.last_seen else None}
                       for n, nd in self.nodes.items()},
         }
